@@ -44,22 +44,22 @@ void test_parses_sample() {
 
 void test_rejects_wrong_version() {
     DisplayData d;
-    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":2,\"utc\":1,\"places\":[{\"city\":\"A\"}]}", d));
+    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":2,\"utc\":1765280000,\"places\":[{\"city\":\"A\"}]}", d));
 }
 
 void test_rejects_missing_version() {
     DisplayData d;
-    TEST_ASSERT_FALSE(parseDisplayJson("{\"utc\":1,\"places\":[{\"city\":\"A\"}]}", d));
+    TEST_ASSERT_FALSE(parseDisplayJson("{\"utc\":1765280000,\"places\":[{\"city\":\"A\"}]}", d));
 }
 
 void test_rejects_zero_places() {
     DisplayData d;
-    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":1,\"utc\":1,\"places\":[]}", d));
+    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":1,\"utc\":1765280000,\"places\":[]}", d));
 }
 
 void test_ignores_third_place() {
     char buf[512];
-    snprintf(buf, sizeof buf, "{\"v\":1,\"utc\":1,\"places\":[%s,%s,%s]}", PLACE_A, PLACE_A, PLACE_A);
+    snprintf(buf, sizeof buf, "{\"v\":1,\"utc\":1765280000,\"places\":[%s,%s,%s]}", PLACE_A, PLACE_A, PLACE_A);
     DisplayData d;
     TEST_ASSERT_TRUE(parseDisplayJson(buf, d));
     TEST_ASSERT_EQUAL(2, d.count);
@@ -68,7 +68,7 @@ void test_ignores_third_place() {
 void test_truncates_long_strings() {
     DisplayData d;
     TEST_ASSERT_TRUE(parseDisplayJson(
-        "{\"v\":1,\"utc\":1,\"places\":[{\"city\":\"VERY LONG CITY NAME\",\"status\":\"THUNDERSTORM\",\"icon\":\"11dxx\"}]}", d));
+        "{\"v\":1,\"utc\":1765280000,\"places\":[{\"city\":\"VERY LONG CITY NAME\",\"status\":\"THUNDERSTORM\",\"icon\":\"11dxx\"}]}", d));
     TEST_ASSERT_EQUAL_STRING("VERY LONG ", d.places[0].city);
     TEST_ASSERT_EQUAL_STRING("THUNDERS", d.places[0].status);
     TEST_ASSERT_EQUAL_STRING("11d", d.places[0].icon);
@@ -127,6 +127,16 @@ void test_parses_fake_server_payload() {
     TEST_ASSERT_EQUAL_STRING("NEW YORK", d.places[1].city);
 }
 
+void test_rejects_missing_utc() {
+    DisplayData d;
+    TEST_ASSERT_TRUE(parseDisplayJson(SAMPLE, d));
+    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":1,\"places\":[{\"city\":\"A\"}]}", d));
+    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":1,\"utc\":\"soon\",\"places\":[{\"city\":\"A\"}]}", d));
+    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":1,\"utc\":0,\"places\":[{\"city\":\"A\"}]}", d));
+    TEST_ASSERT_FALSE(parseDisplayJson("{\"v\":1,\"utc\":-5,\"places\":[{\"city\":\"A\"}]}", d));
+    TEST_ASSERT_EQUAL_UINT32(1765280000UL, d.utc); // old data kept
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parses_sample);
@@ -141,5 +151,6 @@ int main() {
     RUN_TEST(test_garbage_keeps_old_data);
     RUN_TEST(test_not_json_keeps_old_data);
     RUN_TEST(test_parses_fake_server_payload);
+    RUN_TEST(test_rejects_missing_utc);
     return UNITY_END();
 }

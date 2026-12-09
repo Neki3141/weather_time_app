@@ -12,5 +12,3 @@
 #define BODY_MAX 512
 #define API_PATH "/api/display"
 
-// Retry interval before the first successful poll (seconds).
-#define FIRST_POLL_RETRY_S 10

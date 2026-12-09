@@ -3,6 +3,8 @@
 
 static const uint8_t kDefaultRotate = 8;
 static const uint16_t kDefaultPoll = 60;
+// Any server clock earlier than this (2020-09-13) is treated as missing/broken.
+static const uint32_t kMinPlausibleUtc = 1600000000UL;
 
 template <typename T>
 static T clampVal(long v, T lo, T hi) {
@@ -32,7 +34,9 @@ bool parseDisplayJson(const char* json, DisplayData& out) {
     tmp.layout = (layout == 2) ? 2 : 1;
     tmp.rotate = clampVal<uint8_t>(doc["rotate"] | (long)kDefaultRotate, 3, 60);
     tmp.poll = clampVal<uint16_t>(doc["poll"] | (long)kDefaultPoll, 10, 600);
-    tmp.utc = doc["utc"] | 0UL;
+    if (!doc["utc"].is<uint32_t>()) return false;
+    tmp.utc = doc["utc"].as<uint32_t>();
+    if (tmp.utc < kMinPlausibleUtc) return false;
 
     tmp.count = 0;
     for (JsonObjectConst p : places) {

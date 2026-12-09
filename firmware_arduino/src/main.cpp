@@ -16,10 +16,13 @@ DisplayData g_data;
 Clock g_clock = {0, 0, false};
 uint32_t g_lastOkMillis = 0;
 bool g_haveData = false;
+bool g_stale = false;
+uint8_t g_failures = 0;
 
 static char g_body[BODY_MAX];
 static uint32_t g_nextPollMs = 0;
 static uint32_t g_lastDrawMs = 0;
+static uint32_t g_lastRebaseMs = 0;
 
 static void logData() {
     Serial.print(F("OK layout="));
@@ -42,23 +45,30 @@ static void logData() {
     }
 }
 
+static void drawScreen();
+
 static void pollServer(uint32_t nowMs) {
     if ((int32_t)(nowMs - g_nextPollMs) < 0) return;
     if (server.state() == NetState::WifiConnecting) return;
 
-    uint16_t waitS = g_haveData ? g_data.poll : FIRST_POLL_RETRY_S;
+    // fetch() can block ~10 s when the server host is unreachable (WiFiNINA connect),
+    // so show an up-to-date frame first. retryDelaySec() backs off on repeated failures.
+    if (g_haveData) drawScreen();
+
     if (server.fetch(g_body, sizeof g_body) && parseDisplayJson(g_body, g_data)) {
         const uint32_t ms = millis();
         clockSync(g_clock, g_data.utc, ms);
         g_lastOkMillis = ms;
+        g_stale = false;
+        g_failures = 0;
         g_haveData = true;
-        waitS = g_data.poll;
         renderer.setTwoPlaces(effectiveLayout(g_data) == 2);
         logData();
     } else {
+        if (g_failures < 255) ++g_failures;
         Serial.println(F("poll failed"));
     }
-    g_nextPollMs = millis() + (uint32_t)waitS * 1000UL;
+    g_nextPollMs = millis() + (uint32_t)retryDelaySec(g_failures, g_data.poll, g_haveData) * 1000UL;
 }
 
 static PlaceView makeView(const Place& p, uint32_t nowUtc, bool stale) {
@@ -71,7 +81,8 @@ static PlaceView makeView(const Place& p, uint32_t nowUtc, bool stale) {
 
 static void drawScreen() {
     const uint32_t now = clockNow(g_clock, millis());
-    const bool stale = isStale(g_lastOkMillis, millis());
+    g_stale = staleLatch(g_stale, g_lastOkMillis, millis());
+    const bool stale = g_stale;
     Frame f;
     burnInOffset(now, f.dx, f.dy);
     f.colon = now % 2 == 0;
@@ -95,6 +106,10 @@ void setup() {
 void loop() {
     const uint32_t nowMs = millis();
     server.maintain(nowMs);
+    if ((uint32_t)(nowMs - g_lastRebaseMs) >= 3600000UL) { // keep the clock valid through long outages
+        g_lastRebaseMs = nowMs;
+        if (g_haveData) clockRebase(g_clock, nowMs);
+    }
     pollServer(nowMs);
 
     if ((uint32_t)(millis() - g_lastDrawMs) >= 1000UL) {

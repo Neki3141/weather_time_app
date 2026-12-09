@@ -94,6 +94,51 @@ void test_temp_uses_big_font() {
     TEST_ASSERT_FALSE(tempUsesBigFont("100"));
 }
 
+// Every failed poll can block ~10 s inside WiFiNINA's connect, so back off.
+void test_retry_delay_before_first_data() {
+    TEST_ASSERT_EQUAL(10, retryDelaySec(1, 60, false));
+    TEST_ASSERT_EQUAL(10, retryDelaySec(5, 60, false));
+}
+
+void test_retry_delay_after_success_uses_poll() {
+    TEST_ASSERT_EQUAL(60, retryDelaySec(0, 60, true));
+    TEST_ASSERT_EQUAL(15, retryDelaySec(1, 15, true));
+}
+
+void test_retry_delay_backs_off_on_repeated_failures() {
+    TEST_ASSERT_EQUAL(120, retryDelaySec(2, 15, true));
+    TEST_ASSERT_EQUAL(300, retryDelaySec(3, 15, true));
+    TEST_ASSERT_EQUAL(300, retryDelaySec(200, 15, true));
+    TEST_ASSERT_EQUAL(600, retryDelaySec(3, 600, true));
+}
+
+void test_clock_rebase_keeps_time() {
+    Clock c;
+    clockSync(c, 1000, 5000);
+    clockRebase(c, 8999);
+    TEST_ASSERT_EQUAL_UINT32(1003, clockNow(c, 8999));
+    TEST_ASSERT_EQUAL_UINT32(1004, clockNow(c, 9000)); // no lost fraction
+}
+
+void test_clock_survives_50_days_without_sync() {
+    Clock c;
+    clockSync(c, 1000, 0);
+    uint32_t ms = 0;
+    // 50 days, rebased hourly as main.cpp does.
+    for (uint32_t h = 0; h < 50UL * 24; ++h) {
+        ms += 3600000UL;
+        clockRebase(c, ms);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1000 + 50UL * 86400, clockNow(c, ms));
+}
+
+void test_stale_latch_stays_stale() {
+    TEST_ASSERT_FALSE(staleLatch(false, 0, 1000));
+    TEST_ASSERT_TRUE(staleLatch(false, 0, 1800000UL));
+    // millis wrapped so isStale alone would say fresh again:
+    TEST_ASSERT_TRUE(staleLatch(true, 0, 1000));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_icon_map);
@@ -107,5 +152,11 @@ int main() {
     RUN_TEST(test_burn_in_cycle);
     RUN_TEST(test_format_temp);
     RUN_TEST(test_temp_uses_big_font);
+    RUN_TEST(test_retry_delay_before_first_data);
+    RUN_TEST(test_retry_delay_after_success_uses_poll);
+    RUN_TEST(test_retry_delay_backs_off_on_repeated_failures);
+    RUN_TEST(test_clock_rebase_keeps_time);
+    RUN_TEST(test_clock_survives_50_days_without_sync);
+    RUN_TEST(test_stale_latch_stays_stale);
     return UNITY_END();
 }

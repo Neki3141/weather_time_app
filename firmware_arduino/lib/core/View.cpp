@@ -30,6 +30,12 @@ uint32_t clockNow(const Clock& c, uint32_t millisNow) {
     return c.baseUtc + (uint32_t)(millisNow - c.baseMillis) / 1000UL;
 }
 
+void clockRebase(Clock& c, uint32_t millisNow) {
+    const uint32_t secs = (uint32_t)(millisNow - c.baseMillis) / 1000UL;
+    c.baseUtc += secs;
+    c.baseMillis += secs * 1000UL;
+}
+
 uint8_t effectiveLayout(const DisplayData& d) {
     return (d.layout == 2 && d.count == 2) ? 2 : 1;
 }
@@ -41,6 +47,17 @@ uint8_t placeIndex(const DisplayData& d, uint32_t nowUtc) {
 
 bool isStale(uint32_t lastOkMillis, uint32_t millisNow) {
     return (uint32_t)(millisNow - lastOkMillis) >= kStaleAfterMs;
+}
+
+bool staleLatch(bool wasStale, uint32_t lastOkMillis, uint32_t millisNow) {
+    return wasStale || isStale(lastOkMillis, millisNow);
+}
+
+uint16_t retryDelaySec(uint8_t failures, uint16_t poll, bool haveData) {
+    if (!haveData) return 10;
+    if (failures >= 3) return poll > 300 ? poll : 300;
+    if (failures == 2) return poll > 120 ? poll : 120;
+    return poll;
 }
 
 void burnInOffset(uint32_t nowUtc, int8_t& dx, int8_t& dy) {
