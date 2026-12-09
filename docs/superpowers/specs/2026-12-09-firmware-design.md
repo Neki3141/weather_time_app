@@ -126,7 +126,7 @@ The server owns uppercase/shortening; the device only defends against overflow.
 ### Code structure
 
 - Hardware-free logic (contract parsing into a `DisplayData` struct, clamping, epoch→date, icon-code→icon-id, text truncation, layout choice/rotation) in plain C++ under `lib/` so it compiles for both the board and the host.
-- Hardware code (WiFi, HTTP, U8g2 drawing) in `src/`.
+- Hardware code in `src/`: a `ServerClient` class (WiFi + HTTP only) and the drawing classes below; `main.cpp` coordinates them.
 - Drawing is object-oriented (user's request): an abstract `Layout` base class with two subclasses, `OnePlaceLayout` (Option 1) and `TwoPlaceLayout` (Option 2). A `Renderer` class owns one of each as members and a `bool twoPlaces_` that picks which one draws; `main` sets the bool from the server's `layout` after each poll.
 - `include/secrets.h` (git-ignored) holds `WIFI_SSID`, `WIFI_PASS`, `SERVER_HOST`, `SERVER_PORT`; `include/secrets.example.h` is committed.
 - `[env:native]` in `platformio.ini` for host unit tests (`pio test -e native`) of the logic layer.
