@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Generate weather icon bitmaps (16x16 and 24x24 XBM) for the firmware.
 
-    python3 tools/gen_icons.py            # writes firmware_arduino/src/IconData.h
+    python3 tools/gen_icons.py            # writes firmware_arduino/src/display/IconData.h
     python3 tools/gen_icons.py --preview  # prints ASCII previews
 
 Shapes are defined in a 24x24 design space and rasterised at each size.
-Order must match enum IconId in firmware_arduino/lib/core/IconId.h.
+Order must match enum IconId in firmware_arduino/lib/core/Weather.h.
 """
 import math
 import sys
 from pathlib import Path
 
 NAMES = ["Sun", "Moon", "PartlyCloudy", "Cloud", "Drizzle", "Rain", "Storm", "Snow", "Fog", "Unknown"]
-OUT = Path(__file__).resolve().parent.parent / "firmware_arduino" / "src" / "IconData.h"
+OUT = Path(__file__).resolve().parent.parent / "firmware_arduino" / "src" / "display" / "IconData.h"
 
 
 class Canvas:

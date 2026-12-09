@@ -12,7 +12,7 @@ if [ ! -f "$BUILD/libu8g2.a" ]; then
   ar rcs "$BUILD/libu8g2.a" "$BUILD"/*.o
 fi
 g++ -std=c++11 -O1 -I"$HERE/shim" -I"$CLIB" -I"$FW/src" -I"$FW/lib/core" -I"$FW/include" \
-  "$HERE/preview.cpp" "$FW"/src/{Renderer,OnePlaceLayout,TwoPlaceLayout,DrawUtil,Icons}.cpp \
-  "$FW"/lib/core/{CivilTime,View}.cpp "$BUILD/libu8g2.a" -o "$BUILD/preview"
+  "$HERE/preview.cpp" "$FW"/src/display/*.cpp "$FW"/lib/core/{LocalTime,Place,Weather}.cpp \
+  "$BUILD/libu8g2.a" -o "$BUILD/preview"
 cd "$HERE" && "$BUILD/preview"
 python3 "$HERE/pbm2png.py" "$HERE"/out/*.pbm
