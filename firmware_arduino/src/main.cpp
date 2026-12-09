@@ -2,6 +2,7 @@
 #include <U8g2lib.h>
 #include "CivilTime.h"
 #include "Contract.h"
+#include "Renderer.h"
 #include "ServerClient.h"
 #include "View.h"
 #include "config.h"
@@ -9,6 +10,7 @@
 
 U8G2_SSD1306_128X64_NONAME_1_4W_SW_SPI u8g2(U8G2_R0, OLED_CLK, OLED_MOSI, OLED_CS, OLED_DC, OLED_RST);
 ServerClient server(WIFI_SSID, WIFI_PASS, SERVER_HOST, SERVER_PORT);
+Renderer renderer(u8g2);
 
 DisplayData g_data;
 Clock g_clock = {0, 0, false};
@@ -51,6 +53,7 @@ static void pollServer(uint32_t nowMs) {
         g_lastOkMillis = ms;
         g_haveData = true;
         waitS = g_data.poll;
+        renderer.setTwoPlaces(effectiveLayout(g_data) == 2);
         logData();
     } else {
         Serial.println(F("poll failed"));
@@ -58,33 +61,34 @@ static void pollServer(uint32_t nowMs) {
     g_nextPollMs = millis() + (uint32_t)waitS * 1000UL;
 }
 
-static void drawSplash(const char* msg) {
-    u8g2.setFont(u8g2_font_6x10_tr);
-    const int16_t w = u8g2.getStrWidth(msg);
-    u8g2.firstPage();
-    do {
-        u8g2.drawStr((128 - w) / 2, 36, msg);
-    } while (u8g2.nextPage());
+static PlaceView makeView(const Place& p, uint32_t nowUtc, bool stale) {
+    PlaceView v;
+    v.place = &p;
+    v.local = toLocal(nowUtc, p.tz);
+    v.stale = stale;
+    return v;
 }
 
-// Temporary screen until the layouts exist (Task 6).
-static void drawTemporary() {
+static void drawScreen() {
     const uint32_t now = clockNow(g_clock, millis());
-    const Place& p = g_data.places[placeIndex(g_data, now)];
-    char hhmm[6];
-    formatHHMM(toLocal(now, p.tz), now % 2 == 0, hhmm);
-    u8g2.setFont(u8g2_font_6x10_tr);
-    u8g2.firstPage();
-    do {
-        u8g2.drawStr(0, 12, p.city);
-        u8g2.drawStr(0, 36, hhmm);
-    } while (u8g2.nextPage());
+    const bool stale = isStale(g_lastOkMillis, millis());
+    Frame f;
+    burnInOffset(now, f.dx, f.dy);
+    f.colon = now % 2 == 0;
+    if (renderer.twoPlaces()) {
+        f.views[0] = makeView(g_data.places[0], now, stale);
+        f.views[1] = makeView(g_data.places[1], now, stale);
+    } else {
+        f.views[0] = makeView(g_data.places[placeIndex(g_data, now)], now, stale);
+        f.views[1] = f.views[0];
+    }
+    renderer.draw(f);
 }
 
 void setup() {
     Serial.begin(115200);
     u8g2.begin();
-    drawSplash("WIFI...");
+    renderer.splash("WIFI...");
     server.begin();
 }
 
@@ -96,9 +100,9 @@ void loop() {
     if ((uint32_t)(millis() - g_lastDrawMs) >= 1000UL) {
         g_lastDrawMs = millis();
         if (!g_haveData) {
-            drawSplash(server.state() == NetState::WifiConnecting ? "WIFI..." : "SERVER...");
+            renderer.splash(server.state() == NetState::WifiConnecting ? "WIFI..." : "SERVER...");
         } else {
-            drawTemporary();
+            drawScreen();
         }
     }
 }
