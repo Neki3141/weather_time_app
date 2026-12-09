@@ -1,6 +1,6 @@
 #include "TwoPlaceLayout.h"
 #include "Icons.h"
-#include "Weather.h"
+#include "weather/Weather.h"
 
 namespace {
 const int16_t kBarW = 62;

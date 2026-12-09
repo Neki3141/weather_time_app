@@ -5,7 +5,7 @@
     python3 tools/gen_icons.py --preview  # prints ASCII previews
 
 Shapes are defined in a 24x24 design space and rasterised at each size.
-Order must match enum IconId in firmware_arduino/lib/core/Weather.h.
+Order must match enum IconId in firmware_arduino/lib/core/weather/Weather.h.
 """
 import math
 import sys

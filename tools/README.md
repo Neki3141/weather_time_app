@@ -103,4 +103,4 @@ To change an icon:
 4. Run `tools/preview/run.sh` and check `icons16.png` / `icons24.png` and the layouts.
 5. Rebuild the firmware.
 
-Don't edit `IconData.h` by hand; it gets overwritten. The icon order in `NAMES` must match `enum class IconId` in `firmware_arduino/lib/core/Weather.h`.
+Don't edit `IconData.h` by hand; it gets overwritten. The icon order in `NAMES` must match `enum class IconId` in `firmware_arduino/lib/core/weather/Weather.h`.

@@ -3,6 +3,10 @@
 
 WeatherClockApp app;
 
-void setup() { app.begin(); }
+void setup() { 
+    app.begin(); 
+}
 
-void loop() { app.loop(); }
+void loop() { 
+    app.loop(); 
+}

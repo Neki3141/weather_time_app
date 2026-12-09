@@ -13,12 +13,12 @@ A desk weather clock. A CasaOS Docker app (`backend/`, `frontend/` — not built
 
 C++ classes throughout, no heap (`new`, `std::string`, STL) — 6 KB RAM; text lives in fixed `char[]` buffers. Split so most logic is host-testable:
 
-- `firmware_arduino/lib/core/` — no `Arduino.h`; compiled for both board and host (flat folder, PlatformIO library):
-  - `DisplayData` / `Place` — contract v1 parsing; `parse()` clamps/truncates and leaves the object untouched on failure.
-  - `LocalTime` — epoch + UTC offset → local date/time and its text.
-  - `DeviceClock` — wrap-safe clock anchored to server time; `rebase()` hourly survives long outages.
-  - `PollPolicy` — retry backoff (failed polls block ~10 s inside WiFiNINA) and the latched 30-min NO DATA state.
-  - `Weather` (icon mapping, temperature text, `IconId`), `BurnIn` (1 px shift).
+- `firmware_arduino/lib/core/` — no `Arduino.h`; compiled for both board and host (one PlatformIO library, sorted into subfolders; include as `"clock/LocalTime.h"` etc. — `lib/core` is the include root):
+  - `contract/DisplayData`, `contract/Place` — contract v1 parsing; `parse()` clamps/truncates and leaves the object untouched on failure.
+  - `clock/LocalTime` — epoch + UTC offset → local date/time and its text.
+  - `clock/DeviceClock` — wrap-safe clock anchored to server time; `rebase()` hourly survives long outages.
+  - `schedule/PollPolicy` — retry backoff (failed polls block ~10 s inside WiFiNINA) and the latched 30-min NO DATA state.
+  - `schedule/BurnIn` (1 px shift), `weather/Weather` (icon mapping, temperature text, `IconId`).
 - `firmware_arduino/src/` — only `main.cpp` at the top (creates one `WeatherClockApp`); everything else in subfolders, included as `"app/…"`, `"net/…"`, `"display/…"` (`build_flags = -I src`):
   - `app/WeatherClockApp` — owns everything and coordinates: poll → `DisplayData::parse` → `renderer.setTwoPlaces(data.twoPlaces())`; once per second builds a `Frame` and calls `renderer.draw`.
   - `net/ServerClient` — WiFi (WiFiNINA) + HTTP only.

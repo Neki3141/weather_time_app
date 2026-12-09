@@ -1,4 +1,4 @@
-#include "BurnIn.h"
+#include "schedule/BurnIn.h"
 
 void BurnIn::offset(uint32_t nowUtc, int8_t& dx, int8_t& dy) {
     static const int8_t kX[4] = {0, 1, 1, 0};

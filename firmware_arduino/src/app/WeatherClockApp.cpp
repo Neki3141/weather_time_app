@@ -1,6 +1,6 @@
 #include "WeatherClockApp.h"
 #include <Arduino.h>
-#include "BurnIn.h"
+#include "schedule/BurnIn.h"
 #include "config.h"
 #include "secrets.h"
 
@@ -14,9 +14,11 @@ WeatherClockApp::WeatherClockApp()
       server_(WIFI_SSID, WIFI_PASS, SERVER_HOST, SERVER_PORT) {}
 
 void WeatherClockApp::begin() {
-    Serial.begin(115200);
+    Serial.begin(9600);
+    delay(1000);                          // time to open the monitor
+    Serial.println(F("WeatherClockApp starting..."));
     u8g2_.begin();
-    renderer_.splash("WIFI...");
+    renderer_.splash("Initializing...");
     server_.begin();
 }
 

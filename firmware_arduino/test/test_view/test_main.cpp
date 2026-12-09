@@ -1,8 +1,8 @@
 #include <unity.h>
-#include "BurnIn.h"
-#include "DeviceClock.h"
-#include "PollPolicy.h"
-#include "Weather.h"
+#include "schedule/BurnIn.h"
+#include "clock/DeviceClock.h"
+#include "schedule/PollPolicy.h"
+#include "weather/Weather.h"
 
 void setUp() {}
 void tearDown() {}

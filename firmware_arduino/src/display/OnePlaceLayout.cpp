@@ -1,7 +1,7 @@
 #include "OnePlaceLayout.h"
 #include <stdio.h>
 #include "Icons.h"
-#include "Weather.h"
+#include "weather/Weather.h"
 
 void OnePlaceLayout::draw(U8G2& g, const Frame& f) {
     const PlaceView& v = f.views[0];

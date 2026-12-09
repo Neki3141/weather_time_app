@@ -1,7 +1,7 @@
 #include <unity.h>
 #include <stdio.h>
 #include <string.h>
-#include "DisplayData.h"
+#include "contract/DisplayData.h"
 
 void setUp() {}
 void tearDown() {}

@@ -1,6 +1,10 @@
 #pragma once
-// Copy to include/secrets.h (git-ignored) and fill in.
-#define WIFI_SSID "your-wifi-name"
-#define WIFI_PASS "your-wifi-password"
-#define SERVER_HOST "192.168.1.10"  // CasaOS / fake server IP
-#define SERVER_PORT 8080
+/**
+ * @file secrets.example.h
+ * @brief Template for the per-network settings.
+ * @note Copy to include/secrets.h (git-ignored) and fill in; the build includes secrets.h, not this file.
+ */
+#define WIFI_SSID "your-wifi-name"      /**< WiFi network name, exact spelling and case; must be a 2.4 GHz network. */
+#define WIFI_PASS "your-wifi-password"  /**< WiFi password. */
+#define SERVER_HOST "192.168.1.10"      /**< IP of the CasaOS app or tools/fake_server.py. */
+#define SERVER_PORT 8080                /**< TCP port the server listens on. */

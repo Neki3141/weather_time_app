@@ -1,7 +1,7 @@
 // Renders the firmware layouts to PBM files for visual checks on a PC.
 // Build + run: tools/preview/run.sh   (writes tools/preview/out/*.png)
 #include <stdio.h>
-#include "LocalTime.h"
+#include "clock/LocalTime.h"
 #include "display/Icons.h"
 #include "display/Renderer.h"
 

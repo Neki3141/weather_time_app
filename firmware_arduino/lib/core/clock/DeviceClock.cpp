@@ -1,4 +1,4 @@
-#include "DeviceClock.h"
+#include "clock/DeviceClock.h"
 
 void DeviceClock::sync(uint32_t utc, uint32_t millisNow) {
     baseUtc_ = utc;

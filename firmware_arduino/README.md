@@ -104,7 +104,7 @@ It listens on port 8080 and prints a line every time the Arduino asks for data (
 
 ```bash
 pio run -t upload
-pio device monitor        # 115200 baud, Ctrl+C to quit
+pio device monitor        # 9600 baud, Ctrl+C to quit
 ```
 
 If the board isn't found, check `pio device list`. On Linux, add yourself to the `dialout` group (`sudo usermod -aG dialout $USER`, then log out and in again).
@@ -143,7 +143,11 @@ src/main.cpp                 creates WeatherClockApp
 src/app/WeatherClockApp      polls, keeps the clock, redraws once a second
 src/net/ServerClient         WiFi + HTTP
 src/display/                 Renderer, Layout (base), OnePlaceLayout, TwoPlaceLayout, Icons
-lib/core/                    logic tested on the PC (DisplayData, LocalTime, DeviceClock, PollPolicy, Weather, BurnIn)
+lib/core/                    logic tested on the PC:
+  clock/                       LocalTime, DeviceClock
+  contract/                    DisplayData, Place (server JSON)
+  schedule/                    PollPolicy, BurnIn
+  weather/                     Weather (icons, temperature text)
 include/config.h             pins and timeouts
 include/secrets.h            your WiFi + server (not committed)
 test/                        host unit tests
