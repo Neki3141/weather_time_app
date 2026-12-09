@@ -115,6 +115,18 @@ void test_not_json_keeps_old_data() {
     TEST_ASSERT_EQUAL_UINT32(1765280000UL, d.utc);
 }
 
+// Output of tools/fake_server.py (utc fixed) must parse on the device.
+static const char* FAKE_SERVER_PAYLOAD = "{\"v\":1,\"layout\":1,\"rotate\":8,\"poll\":15,\"utc\":1765280000,\"places\":[{\"city\":\"AMSTERDAM\",\"tz\":3600,\"temp\":7,\"hi\":9,\"lo\":3,\"hum\":82,\"icon\":\"04d\",\"status\":\"CLOUDY\"},{\"city\":\"NEW YORK\",\"tz\":-18000,\"temp\":-2,\"hi\":1,\"lo\":-5,\"hum\":60,\"icon\":\"01d\",\"status\":\"SUNNY\"}]}";
+
+void test_parses_fake_server_payload() {
+    TEST_ASSERT_LESS_THAN(512, strlen(FAKE_SERVER_PAYLOAD));
+    DisplayData d;
+    TEST_ASSERT_TRUE(parseDisplayJson(FAKE_SERVER_PAYLOAD, d));
+    TEST_ASSERT_EQUAL(2, d.count);
+    TEST_ASSERT_EQUAL(15, d.poll);
+    TEST_ASSERT_EQUAL_STRING("NEW YORK", d.places[1].city);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parses_sample);
@@ -128,5 +140,6 @@ int main() {
     RUN_TEST(test_defaults_when_missing);
     RUN_TEST(test_garbage_keeps_old_data);
     RUN_TEST(test_not_json_keeps_old_data);
+    RUN_TEST(test_parses_fake_server_payload);
     return UNITY_END();
 }
