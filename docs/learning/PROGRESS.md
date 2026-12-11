@@ -1,0 +1,74 @@
+# Learning progress — Display Server
+
+Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-11-server-design.md`.
+
+## Lesson 0 — Tooling and your first endpoint
+Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
+- [ ] Install `uv`, create `server/` with `uv init`, add `fastapi[standard]`
+- [ ] `app/main.py` with `GET /health` → `{"ok": true}`
+- [ ] Run `fastapi dev`, open `/docs`, call it from the browser and with `curl`
+- [ ] Add a path parameter and a query parameter to a test route, see validation errors
+**Done when:** you can explain what happens between `curl` and your function returning.
+
+## Lesson 1 — Contract v1 with Pydantic
+Concepts: schemas, type validation, response models, JSON serialization.
+- [ ] `schemas.py`: `Place` and `DisplayPayload` models matching the contract table
+- [ ] `GET /api/display` returning hard-coded data via `response_model`
+- [ ] Return compact JSON + `Connection: close` (custom Response) like the fake server
+- [ ] First pytest with `TestClient`; contract test comparing keys/types with `fake_server.build_payload`
+- [ ] Point the real Arduino at it — it should look identical to the fake
+**Done when:** the device can't tell the difference and the contract test passes.
+
+## Lesson 2 — Database and admin settings (no auth yet)
+Concepts: SQLite, ORM, SQLModel tables, sessions, dependency injection (`Depends`), CRUD, status codes.
+- [ ] `config.py` with pydantic-settings and `.env` / `.env.example`
+- [ ] `db.py` + `models.py` (DisplaySettings, Place), create tables in `lifespan`
+- [ ] `GET/PATCH /api/settings` with validation (layout 1|2, rotate, poll ranges)
+- [ ] `PUT/DELETE /api/places/{position}` with label rules and max 2 places (409)
+- [ ] `/api/display` now reads layout + places from the DB (weather still fake)
+- [ ] Tests using a temporary test database
+**Done when:** you change layout in `/docs` and the Arduino switches layout.
+
+## Lesson 3 — Real weather
+Concepts: calling external APIs, async/await, httpx, API keys, caching, failure handling, mocking.
+- [ ] Get an OpenWeatherMap key; put it in `.env`
+- [ ] `GET /api/places/search?q=` using the Geocoding API
+- [ ] `weather.py`: fetch current weather, map to contract fields, status mapping table
+- [ ] TTL cache per place; serve stale data when OWM is down
+- [ ] Tests with `respx` (success, OWM error, cache hit)
+**Done when:** your real city's temperature shows on the display, and turning off WiFi on the server doesn't blank the screen.
+
+## Lesson 4 — Admin authentication
+Concepts: hashing vs encryption, Argon2, OAuth2 password flow, JWT (header/payload/signature, exp), 401 vs 403.
+- [ ] `User` model + `create-admin` CLI
+- [ ] `security.py`: hash/verify password, create/decode JWT
+- [ ] `POST /api/auth/token`, `GET /api/me`
+- [ ] `get_current_user` dependency on every settings/places route
+- [ ] Use the "Authorize" button in `/docs`
+- [ ] Tests: no token, bad token, expired token, wrong password
+**Done when:** settings can't be changed without logging in, and you can explain why the server never stores your password.
+
+## Lesson 5 — Device keys
+Concepts: API keys, storing secrets as hashes, revocation, headers.
+- [ ] `Device` model; `POST/GET/DELETE /api/devices`
+- [ ] `require_device` dependency on `/api/display` (+ `DEVICE_AUTH_REQUIRED` switch)
+- [ ] Add the `X-Device-Key` header to the firmware
+- [ ] Tests: missing, wrong, revoked key
+**Done when:** `curl /api/display` without a key gets 401, and the Arduino still works.
+
+## Lesson 6 — Tiny admin page (optional)
+Concepts: serving static files, fetch() with a Bearer token, CORS (and why you don't need it here).
+- [ ] One `static/index.html`: login, pick cities, toggle layout
+**Done when:** you can change the display from your phone on the LAN.
+
+## Lesson 7 — Deploy to CasaOS
+Concepts: Docker images, volumes, env files, healthchecks, fixed LAN IP.
+- [ ] `Dockerfile` and `docker-compose.yml`
+- [ ] Run on CasaOS with data on a volume; create admin inside the container
+- [ ] Point firmware at the CasaOS IP
+**Done when:** you reboot the CasaOS box and everything comes back by itself.
+
+---
+
+## What I learned
+<!-- 1–3 lines per lesson, in your own words -->
