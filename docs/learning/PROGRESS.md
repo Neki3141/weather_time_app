@@ -1,22 +1,22 @@
 # Learning progress — Display Server
 
-Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-11-server-design.md`.
+Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-11-server-design.md`. Notes by topic: `docs/learning/NOTES.md`.
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
-- [ ] Install `uv`, create `server/` with `uv init`, add `fastapi[standard]`
-- [ ] `app/main.py` with `GET /health` → `{"ok": true}`
-- [ ] Run `fastapi dev`, open `/docs`, call it from the browser and with `curl`
-- [ ] Add a path parameter and a query parameter to a test route, see validation errors
+- [x] Install `uv`, create `weather-time-backend/` with `uv init`, add `fastapi[standard]`
+- [x] `app/main.py` with `GET /health` → `{"ok": true}`
+- [x] Run `fastapi dev`, open `/docs`, call it from the browser and with `curl`
+- [x] Add a path parameter and a query parameter to a test route, see validation errors
 **Done when:** you can explain what happens between `curl` and your function returning.
 
 ## Lesson 1 — Contract v1 with Pydantic
 Concepts: schemas, type validation, response models, JSON serialization.
-- [ ] `schemas.py`: `Place` and `DisplayPayload` models matching the contract table
-- [ ] `GET /api/display` returning hard-coded data via `response_model`
-- [ ] Return compact JSON + `Connection: close` (custom Response) like the fake server
-- [ ] First pytest with `TestClient`; contract test comparing keys/types with `fake_server.build_payload`
-- [ ] Point the real Arduino at it — it should look identical to the fake
+- [x] `schemas.py`: `Place` and `DisplayPayload` models matching the contract table
+- [x] `GET /api/display` returning hard-coded data via `response_model`
+- [x] Return compact JSON + `Connection: close` (custom Response) like the fake server — skipped: uvicorn already closes because the Arduino asks for it (tested)
+- [x] First pytest with `TestClient`; contract test comparing keys/types with `fake_server.build_payload`
+- [x] Point the real Arduino at it — it should look identical to the fake
 **Done when:** the device can't tell the difference and the contract test passes.
 
 ## Lesson 2 — Database and admin settings (no auth yet)

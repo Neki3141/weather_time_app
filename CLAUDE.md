@@ -55,7 +55,7 @@ python3 tools/gen_icons.py [--preview]               # regenerate src/display/Ic
 
 Arduino weather + clock display. The microcontroller polls `GET /api/display` over
 WiFi and renders JSON (contract v1). `tools/fake_server.py` is the reference fake.
-The real server lives in `server/` and is built with FastAPI.
+The real server lives in `weather-time-backend/` and is built with FastAPI.
 
 - Design spec: `docs/superpowers/specs/2026-12-11-server-design.md` (source of truth)
 - Firmware spec: `docs/superpowers/specs/2026-12-09-firmware-design.md`
@@ -65,7 +65,7 @@ The real server lives in `server/` and is built with FastAPI.
 
 The owner is **learning backend development** by building this server. The goal is
 that they understand and can rebuild every part themselves. Default behaviour in
-`server/`:
+`weather-time-backend/`:
 
 1. **Explain before code.** Start each step with the concept in a few short
    paragraphs: what it is, why we need it here, and how it fits the design spec.
@@ -105,7 +105,7 @@ the current lesson unless they ask.
 ## Commands
 
 ```bash
-cd server
+cd weather-time-backend
 uv sync                                  # install deps
 uv run fastapi dev app/main.py --port 8080   # dev server with reload; docs at /docs
 uv run pytest -q                         # tests

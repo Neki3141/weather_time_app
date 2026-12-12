@@ -63,7 +63,7 @@ Stack: Python 3.12, FastAPI, Pydantic v2, pydantic-settings, SQLModel (SQLite),
 httpx (async), PyJWT, pwdlib[argon2], pytest + respx. Project managed with `uv`.
 
 ```
-server/
+weather-time-backend/
   pyproject.toml
   app/
     main.py            # create app, include routers, lifespan (DB init, httpx client)

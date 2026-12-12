@@ -23,8 +23,11 @@ def build_payload(args):
     return {
         "v": 1,
         "layout": args.layout,
+        # rotate means how often the display rotates between places (in seconds). The firmware will rotate between places even if there's only one place, so the value must be at least 2.
         "rotate": 8,
+        # poll means how often the firmware polls the server for new data (in seconds). The value must be at least 5.
         "poll": 15,
+        # utc is the current UTC time in unix seconds. The firmware uses this to determine when to rotate between places.
         "utc": int(time.time()),
         "places": places,
     }
