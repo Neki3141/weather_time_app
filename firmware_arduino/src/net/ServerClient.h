@@ -60,9 +60,6 @@ private:
     /** @brief Calls WiFi.begin() (blocking up to WIFI_JOIN_TIMEOUT_MS) and logs the result. */
     void connectWifi();
 
-    /** @brief Logs every network the module can see (name, channel, RSSI, encryption) to serial. */
-    void logScan();
-
     const char* ssid_;              /**< WiFi network name, not owned. */
     const char* pass_;              /**< WiFi password, not owned. */
     const char* host_;              /**< Server host, not owned. */
