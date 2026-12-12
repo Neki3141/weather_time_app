@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A desk weather clock. A CasaOS Docker app (`backend/`, `frontend/` — not built yet) serves time-zone + weather data for 1–2 places; an Arduino Uno WiFi Rev2 (`firmware_arduino/`) polls it and draws it on a 0.96" 128×64 SSD1315 OLED. The web UI also picks the screen layout.
 
 - Design: `docs/superpowers/specs/2026-12-09-firmware-design.md` — includes the **device↔server JSON contract v1** (`GET /api/display`) the backend must serve, and the wiring table.
-- Pixel spec: `firmware_arduino/Pixel design.md` (the design doc lists 3 amendments; layout 2's time font is `logisoso18`, not 20, because 20 doesn't fit the 62 px bar).
+- Pixel spec: `firmware_arduino/Pixel design.md` (the design doc lists 3 amendments; layout 2's time font is `logisoso18`, not 20, because 20 doesn't fit the 62 px column; the time is plain white-on-black, no inverted bar; temperature + status stack beside the icon — see the 2026-12-12 amendment).
 
 ## Firmware architecture
 
@@ -18,7 +18,7 @@ C++ classes throughout, no heap (`new`, `std::string`, STL) — 6 KB RAM; text l
   - `clock/LocalTime` — epoch + UTC offset → local date/time and its text.
   - `clock/DeviceClock` — wrap-safe clock anchored to server time; `rebase()` hourly survives long outages.
   - `schedule/PollPolicy` — retry backoff (failed polls block ~10 s inside WiFiNINA) and the latched 30-min NO DATA state.
-  - `schedule/BurnIn` (1 px shift), `weather/Weather` (icon mapping, temperature text, `IconId`).
+  - `schedule/BurnIn` (1 px shift; layout 2 header shifts sideways only), `weather/Weather` (icon mapping, temperature text, `IconId`).
 - `firmware_arduino/src/` — only `main.cpp` at the top (creates one `WeatherClockApp`); everything else in subfolders, included as `"app/…"`, `"net/…"`, `"display/…"` (`build_flags = -I src`):
   - `app/WeatherClockApp` — owns everything and coordinates: poll → `DisplayData::parse` → `renderer.setTwoPlaces(data.twoPlaces())`; once per second builds a `Frame` and calls `renderer.draw`.
   - `net/ServerClient` — WiFi (WiFiNINA) + HTTP only.
@@ -34,7 +34,7 @@ From `firmware_arduino/`:
 pio test -e native                    # host unit tests (lib/core)
 pio test -e native -f test_contract   # one suite (test_local_time, test_contract, test_view)
 pio run                               # build for the board; check RAM/Flash summary
-pio run -t upload && pio device monitor   # flash + serial log (115200)
+pio run -t upload && pio device monitor   # flash + serial log (9600 baud)
 ```
 
 Before building for the board, copy `include/secrets.example.h` to `include/secrets.h` (git-ignored) and fill in WiFi + server host/port.

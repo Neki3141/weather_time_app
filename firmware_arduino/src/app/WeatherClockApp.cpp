@@ -6,6 +6,11 @@
 
 namespace {
 char g_body[BODY_MAX]; // HTTP body buffer; kept out of the stack
+
+const uint32_t kMsPerSec = 1000UL;
+const uint32_t kMonitorWaitMs = 1000UL;          // after boot, time to open the serial monitor
+const uint32_t kRedrawEveryMs = kMsPerSec;       // the clock shows minutes; 1 s keeps it on time
+const uint32_t kRebaseEveryMs = 60UL * 60 * kMsPerSec;  // hourly: keeps the clock valid through long outages
 } // namespace
 
 WeatherClockApp::WeatherClockApp()
@@ -14,10 +19,11 @@ WeatherClockApp::WeatherClockApp()
       server_(WIFI_SSID, WIFI_PASS, SERVER_HOST, SERVER_PORT) {}
 
 void WeatherClockApp::begin() {
-    Serial.begin(9600);
-    delay(1000);                          // time to open the monitor
+    Serial.begin(SERIAL_BAUD);
+    delay(kMonitorWaitMs);
     Serial.println(F("WeatherClockApp starting..."));
     u8g2_.begin();
+    u8g2_.setContrast(OLED_CONTRAST); // dim on purpose: slows OLED burn-in
     renderer_.splash("Initializing...");
     server_.begin();
 }
@@ -25,13 +31,13 @@ void WeatherClockApp::begin() {
 void WeatherClockApp::loop() {
     const uint32_t nowMs = millis();
     server_.maintain(nowMs);
-    if ((uint32_t)(nowMs - lastRebaseMs_) >= 3600000UL) { // keep the clock valid through long outages
+    if ((uint32_t)(nowMs - lastRebaseMs_) >= kRebaseEveryMs) {
         lastRebaseMs_ = nowMs;
         if (policy_.hasData()) clock_.rebase(nowMs);
     }
     poll(nowMs);
 
-    if ((uint32_t)(millis() - lastDrawMs_) >= 1000UL) {
+    if ((uint32_t)(millis() - lastDrawMs_) >= kRedrawEveryMs) {
         lastDrawMs_ = millis();
         if (!policy_.hasData()) {
             renderer_.splash(server_.state() == NetState::WifiConnecting ? "WIFI..." : "SERVER...");
@@ -59,7 +65,7 @@ void WeatherClockApp::poll(uint32_t nowMs) {
         policy_.onFailure();
         Serial.println(F("poll failed"));
     }
-    nextPollMs_ = millis() + (uint32_t)policy_.nextDelaySec(data_.poll()) * 1000UL;
+    nextPollMs_ = millis() + (uint32_t)policy_.nextDelaySec(data_.poll()) * kMsPerSec;
 }
 
 PlaceView WeatherClockApp::makeView(const Place& p, uint32_t nowUtc, bool stale) const {
@@ -75,7 +81,6 @@ void WeatherClockApp::drawScreen() {
     const bool stale = policy_.isStale(millis());
     Frame f;
     BurnIn::offset(now, f.dx, f.dy);
-    f.colon = now % 2 == 0;
     if (renderer_.twoPlaces()) {
         f.views[0] = makeView(data_.place(0), now, stale);
         f.views[1] = makeView(data_.place(1), now, stale);

@@ -14,5 +14,7 @@ fi
 g++ -std=c++11 -O1 -I"$HERE/shim" -I"$CLIB" -I"$FW/src" -I"$FW/lib/core" -I"$FW/include" \
   "$HERE/preview.cpp" "$FW"/src/display/*.cpp "$FW"/lib/core/clock/LocalTime.cpp "$FW"/lib/core/contract/Place.cpp "$FW"/lib/core/weather/Weather.cpp \
   "$BUILD/libu8g2.a" -o "$BUILD/preview"
-cd "$HERE" && "$BUILD/preview"
+status=0
+cd "$HERE" && "$BUILD/preview" || status=$?   # non-zero: a burn-in room check failed (see FAIL lines)
 python3 "$HERE/pbm2png.py" "$HERE"/out/*.pbm
+exit $status

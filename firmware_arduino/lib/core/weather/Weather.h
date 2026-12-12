@@ -41,11 +41,4 @@ public:
      * @note Only 1..9 get a '+' sign. The degree sign is drawn separately, not included.
      */
     static void formatTemp(int16_t t, char* out);
-
-    /**
-     * @brief Tells whether layout 2 can use its big temperature font.
-     * @param tempText Text from formatTemp().
-     * @return true when the text is at most 2 characters.
-     */
-    static bool tempUsesBigFont(const char* tempText);
 };
