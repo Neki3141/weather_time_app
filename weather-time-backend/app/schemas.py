@@ -1,7 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field
 
-
+# This is like create struct in C
 class Place(BaseModel):
     """One city on the display. Field names must match contract v1 exactly."""
     # TODO status: str
@@ -24,3 +24,24 @@ class DisplayPayload(BaseModel):
     poll: int = Field(..., ge=5, le=300, description="Polling interval in seconds")
     utc: int = Field(..., description="Current UTC time in unix seconds")
     places: list[Place] = Field(..., min_length=1, max_length=2, description="List of places (1 or 2 items)")
+
+
+class SettingsUpdate(BaseModel):
+    """Body of PATCH /api/settings. Every field optional = partial update. Spec §5."""
+    layout: Literal[1, 2] | None = None
+    rotate: int | None = Field(default=None, ge=2, le=60)
+    poll: int | None = Field(default=None, ge=5, le=300)
+
+
+class PlaceIn(BaseModel):
+    """Body of PUT /api/places/{position}. Spec §4/§5."""
+    # TODO label:   str, 1..16 chars            (what the OLED shows)
+    # TODO query:   str, at least 1 char        (what you typed, e.g. "amsterdam")
+    # TODO lat:     float, -90..90
+    # TODO lon:     float, -180..180
+    # TODO country: str, exactly 2 chars        (e.g. "NL")   hint: min_length=2, max_length=2
+    label: str = Field(..., min_length=1, max_length=16)
+    query: str = Field(..., min_length=1)
+    lat: float = Field(..., ge=-90, le=90)
+    lon: float = Field(..., ge=-180, le=180)
+    country: str = Field(..., min_length=2, max_length=2)

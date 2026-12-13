@@ -2,6 +2,30 @@
 
 Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-11-server-design.md`. Notes by topic: `docs/learning/NOTES.md`.
 
+## ▶ Next session (handover, written 2026-12-13)
+
+**Where we are:** Lesson 2, all 6 steps done, `uv run pytest -q` → 10 passed (also on an empty DB).
+Notes for today: `NOTES.md` §15–20 (sessions/yield, HTTP methods, PATCH, DB patterns, two `Place`s, tests).
+
+**Finish Lesson 2 (5 min):**
+- [ ] On the real board: `PATCH /api/settings {"layout":1}` → wait 15 s → OLED switches; then back to 2
+- [ ] Write 1–3 "What I learned" lines for Lesson 2 (bottom of this file)
+
+**Small cleanup (optional, before Lesson 3):**
+- [ ] `app/db.py:23-27`: `session = Session(engine)` … `session.close()` → use `with Session(engine) as session:`
+      (if `commit()` raises, the manual `close()` is skipped)
+- [ ] Remove leftover `...` lines (`app/main.py:117`, and in `tests/*.py`) and old `# TODO` comments
+- [ ] Commit Lesson 2 on the `backend` branch
+
+**Prepare for Lesson 3 (real weather):**
+- [ ] Make a free account at openweathermap.org → copy the API key into `.env` as `OWM_API_KEY=...`
+      (new keys can take up to ~2 hours to start working, so do this **before** class)
+- [ ] Never commit the key: check `git status` doesn't show `.env`
+- [ ] Try it once in the terminal (replace KEY):
+      `curl "https://api.openweathermap.org/data/2.5/weather?lat=52.37&lon=4.89&units=metric&appid=KEY"`
+      and look at `main.temp`, `main.humidity`, `weather[0].icon`, `weather[0].main`, `timezone`
+- Lesson 3 starts with: why `async def` + `httpx` for calling another server (`NOTES.md` §14 is the warm-up)
+
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
 - [x] Install `uv`, create `weather-time-backend/` with `uv init`, add `fastapi[standard]`
@@ -21,12 +45,12 @@ Concepts: schemas, type validation, response models, JSON serialization.
 
 ## Lesson 2 — Database and admin settings (no auth yet)
 Concepts: SQLite, ORM, SQLModel tables, sessions, dependency injection (`Depends`), CRUD, status codes.
-- [ ] `config.py` with pydantic-settings and `.env` / `.env.example`
-- [ ] `db.py` + `models.py` (DisplaySettings, Place), create tables in `lifespan`
-- [ ] `GET/PATCH /api/settings` with validation (layout 1|2, rotate, poll ranges)
-- [ ] `PUT/DELETE /api/places/{position}` with label rules and max 2 places (409)
-- [ ] `/api/display` now reads layout + places from the DB (weather still fake)
-- [ ] Tests using a temporary test database
+- [x] `config.py` with pydantic-settings and `.env` / `.env.example`
+- [x] `db.py` + `models.py` (DisplaySettings, Place), create tables in `lifespan`
+- [x] `GET/PATCH /api/settings` with validation (layout 1|2, rotate, poll ranges)
+- [x] `PUT/DELETE /api/places/{position}` with label rules and max 2 places (409)
+- [x] `/api/display` now reads layout + places from the DB (weather still fake)
+- [x] Tests using a temporary test database
 **Done when:** you change layout in `/docs` and the Arduino switches layout.
 
 ## Lesson 3 — Real weather

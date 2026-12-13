@@ -324,7 +324,513 @@ packet only to a socket whose IP matches the packet's **destination IP**.
 - Check what listens: `ss -ltn | grep 8000`.
 - Docker (Lesson 7): must use `0.0.0.0`, else it only listens inside the container.
 
-## 11. Words to search later
+## 11. Configuration and secrets (`config.py`, `.env`)
+
+Some values depend on **where** the server runs (laptop vs CasaOS), not on what it does:
+database path, API keys, cache time. Don't type them into the code → read them from
+**environment variables** ("store config in the environment", *Twelve-Factor App*).
+
+- `.env` = `KEY=value` lines for local dev. **Git-ignored** — secrets never go in git.
+- `.env.example` = same keys, fake values. Committed. Tells people what to set.
+- `pydantic-settings`: `class Settings(BaseSettings)` — like a Pydantic model, but values
+  come from env vars / `.env`, and are **validated at start-up** (`WEATHER_CACHE_SECONDS=ten`
+  → server refuses to start).
+- `DATABASE_URL` in env → `database_url` field (case-insensitive match).
+- `settings = Settings()` at the bottom of `config.py` = **module-level singleton**:
+  Python runs a module once, so every `from app.config import settings` gets the same object.
+- `env_file=".env"` is relative to the folder I **run from**, not to `config.py`.
+
+### Who wins
+```
+shell / Docker env var   >   .env file   >   default in code
+```
+Tested: `.env` says 300, `WEATHER_CACHE_SECONDS=30 uv run ...` → 30.
+
+### Secrets in Docker (Lesson 7)
+- `docker-compose.yml` with `env_file: .env` reads `.env` **on the host** and passes the
+  values into the container as env vars **at start-up** (a copy, not a link → restart to
+  pick up changes). No `.env` file inside the container.
+- **Runtime secrets, not build-time**: the **image** must contain no secrets.
+- `COPY . .` in a Dockerfile would bake `.env` into the image. `.gitignore` does NOT stop
+  that → use **`.dockerignore`**.
+- If a key leaks (git, Docker Hub): deleting the file is not enough → **revoke and make a
+  new key** (**rotating a secret**).
+
+---
+
+## 12. Why a database (and not a variable)
+
+- A **variable** lives in **RAM** → gone when the process stops (reload on save, power cut,
+  container update). The display would go back to the defaults.
+- A **database** lives on **disk** → survives restarts. **SQLite** = whole database in one
+  file (`data/display.db`), no separate server.
+- For just layout + 2 cities a JSON file would also work. A DB wins as the app grows:
+  users and device keys (more tables), searching ("find key X"), rules the DB enforces
+  (unique `position`), safe saves when two requests write at once (**transactions**).
+- **Single source of truth**: only the server remembers. The Arduino keeps the layout in
+  RAM too, but that's fine — after a reboot it just asks the server again.
+- **Keep code and data apart**: code (Docker image) is replaced on every update; data
+  (`display.db`) lives outside the container on a **persistent volume**. That's what makes
+  frequent updates (**CI/CD**) safe. App = **stateless**, state lives in the DB.
+- **ORM** (SQLModel): class = table, attribute = column, object = row.
+
+## 13. Python without SQLite (`No module named '_sqlite3'`)
+
+- Read a traceback **from the bottom**: last line = what, frames above = where.
+- All frames were in `~/.pyenv/versions/3.12.10/lib/...` (Python's own library), not in
+  `app/` → not my code's fault.
+- pyenv **compiles** Python; if `libsqlite3-dev` is missing at build time, it silently
+  skips `_sqlite3`. Fix: use uv's ready-made Python (`uv venv --managed-python`, `uv sync`).
+- uv keeps one copy of each package in `~/.cache/uv` and **hardlinks** it into each
+  `.venv` → little duplication. Installed Pythons use **disk**, not **RAM**.
+
+---
+
+## 14. `async def` and `await`
+
+- Servers spend most time **waiting** (network, other servers). Example: OpenWeatherMap
+  takes ~300 ms to answer.
+- Café with one barista: normal `def` = stares at the coffee machine (blocks);
+  `async def` = starts the machine, serves the next customer, comes back when it beeps.
+- `async def` = function that *may pause*. `await` = the pause point (only inside `async def`).
+- **Event loop** = the barista choosing who to serve next. `async def` function = **coroutine**.
+- **Never block inside `async def`** (`time.sleep`, slow normal calls) → the whole loop
+  freezes, every request waits. Use `await asyncio.sleep()` / async libraries instead.
+- FastAPI: `def` route → runs in a helper thread (safe for blocking code like SQLModel);
+  `async def` route → runs on the loop (fast, but must not block).
+- `lifespan` must be `async def` (FastAPI requires it); blocking `create_db_and_tables()`
+  inside is fine because it runs once at start-up.
+- This project: `def` for DB routes now; `async def` + `httpx` for OWM in Lesson 3.
+
+## 15. Sessions, `yield` and `Depends` (hard topic!)
+
+### Engine vs session
+- **engine** = the connection setup to `display.db`. **One** for the whole app (`db.py:14`).
+- **session** = **one short visit** to the database: open → read/write → `commit` → close.
+  **One per request.**
+- Library picture: engine = the library, `display.db` = the book on the shelf,
+  session = a desk + librarian helping **one** visitor, `commit` = writing in the book
+  with a pen, close = putting the book back.
+
+```
+   THE LIBRARY (engine)
+   Desk A: Arduino reads layout = 2  │  Desk B: me, writes layout = 1, commit
+              └──── same book (display.db) ────┘
+   • 2 desks, 2 librarians → nobody waits in a queue
+   • only one pen at a time (SQLite write lock, a few ms)
+   • Arduino comes back 15 s later → reads layout = 1
+```
+
+One visit (= one request), step by step:
+```
+  ENGINE     = the library building (only 1, always there)
+  display.db = the big book on the shelf
+  SESSION    = a reading desk + a librarian helping ONE visitor
+  yield      = the librarian hands you the book and WAITS beside you
+  commit     = you write in the book with a pen (saved for real)
+  close      = the librarian puts the book back on the shelf
+
+   Visitor              Librarian (get_session)          Bookshelf (display.db)
+      │                         │                               │
+      │── "I need the book" ───▶│                               │
+      │                         │── takes book off shelf ──────▶│
+      │◀── hands you the book ──│                               │
+      │                         │  (yield: waits next to you)   │
+      │  reads page 1:          ┊                               │
+      │  "layout = 2"           ┊                               │
+      │── "I'm done, bye" ─────▶│                               │
+      │                         │  (continues after yield)      │
+      │                         │── puts book back ────────────▶│
+```
+
+### `yield` = pause here, resume later
+- `return` → function is **finished forever**.
+- `yield` → gives a value and **pauses**. Someone calls `next()` again → it continues on
+  the line **right after** `yield`. Local variables stay alive in between.
+- A function with `yield` is a **generator**: really an **object that remembers where it
+  stopped** (C++: a class with a `state` variable + `next()`, or a C++20 coroutine).
+- ⚠️ It is **not a queue**. Videos show `yield` in a loop (gives 0, 1, 2 …). `get_session`
+  yields **once**, and **every request makes a brand-new generator**.
+
+```python
+def borrow():
+    print("1. take the notebook")
+    yield "notebook"
+    print("3. give the notebook back")
+
+g = borrow()
+x = next(g)          # prints 1
+print("2. using", x) # prints 2
+next(g, None)        # prints 3  ← the "comeback"
+```
+
+```
+ return:   [run ────────── return] ✗ finished forever, can't continue
+
+ yield:    [run ── yield] ⏸ ............ next() ▶ [continue ── end]
+            call 1                                  call 2
+            (locals kept alive while paused)
+```
+
+Not a queue, two different uses:
+```
+ yield in a loop (videos):     ONE generator  →  [0] → [1] → [2] → done
+
+ get_session (us):             request 1: NEW generator → open ─ yield ─ close  (thrown away)
+                               request 2: NEW generator → open ─ yield ─ close  (thrown away)
+                               request 3: NEW generator → open ─ yield ─ close  (thrown away)
+```
+
+### `get_session` = constructor before `yield`, destructor after
+```python
+def get_session():                       # db.py:27
+    with Session(engine) as session:     # open        ("constructor")
+        yield session                    # pause, hand it to the route
+    # ← comeback lands here → `with` ends → session.close()  ("destructor", hidden)
+```
+- I don't see a `close()` line because **`with` closes it for me** (context manager,
+  like C++ **RAII**: destructor runs at `}`). Long version:
+  `session = Session(engine)` / `try: yield session` / `finally: session.close()`.
+  `finally` = closes even if my route crashed.
+- **Why not `return Session(engine)`?** Then there's no "after" → nobody closes it →
+  one leaked session every 15 s = **resource leak** (like `malloc` without `free`).
+
+```
+ def get_session():
+     with Session(engine) as session:   ◀── CALL 1 starts: OPEN
+         yield session                  ◀── CALL 1 stops: session goes to the route
+                                        ◀── CALL 2 resumes here (right after yield)
+     # `with` ends → close()            ◀── CALL 2 ends: CLOSE, function finished
+
+
+ with return instead of yield (the librarian hands you the book and goes home 🏠):
+   poll #1  [open ── read ─────────────────────── never closed ...
+   poll #2       [open ── read ────────────────── never closed ...
+   poll #3            [open ── read ───────────── never closed ...
+                      ⚠ leak: grows every 15 s → runs out of "desks"
+```
+
+### Who calls `next()` the second time? FastAPI.
+- The generator **doesn't know** when the request is done. It just waits.
+- **FastAPI decides**: when the request is over (response sent), it resumes every paused
+  dependency of that request.
+- That's why I write `Depends(get_session)` **without `()`**: I give FastAPI the function,
+  FastAPI makes call 1 and call 2. If I call `get_session()` myself, nobody makes call 2.
+- Where in FastAPI's source (0.167.0), if I ever want to look:
+  - `fastapi/dependencies/utils.py:660,665` — wraps my generator + pushes it on a cleanup stack
+  - `contextlib.py:137` `__enter__` → `next(gen)` = **call 1** (open)
+  - `contextlib.py:144` `__exit__` → `next(gen)` = **call 2** (close)
+  - `fastapi/routing.py:161` `async with AsyncExitStack() as request_stack:` — when this
+    block ends (after the response is sent), the stack runs `__exit__` → call 2.
+    `AsyncExitStack` ≈ a `std::vector` of objects whose destructors run at scope end.
+
+```
+ routing.py:161   async with AsyncExitStack() as request_stack:     (request starts)
+    utils.py:665     enter_async_context(cm)       push get_session on the cleanup stack
+       contextlib.py:137  next(gen) ─────────────▶ db.py:31-32  OPEN, yield   (CALL 1)
+    main.py:66       read_settings(session) runs
+ routing.py:166   await response(...)                                (response sent)
+ routing.py:161   block ends → cleanup stack unwinds
+       contextlib.py:144  next(gen) ─────────────▶ db.py after 32  CLOSE      (CALL 2)
+```
+
+### My idea: one function that opens, calls the route, closes
+That works too: it's the **wrapper / callback** pattern
+(`with_session(route)`). FastAPI uses `yield` instead because **FastAPI is the boss
+that calls the route** (URL matching, validation, JSON). `yield` lets `get_session`
+say "I open, you run the route, come back to me and I close" without knowing which
+route it serves → same 2 lines for every route, and easy to swap a **test database**
+later (step 6).
+
+```
+ my way (wrapper):              FastAPI way (yield):
+
+ with_session                   FastAPI (the boss)
+   ├─ open                        ├─ get_session: open ──┐ pause
+   ├─ route(session)              ├─ route(session)      │
+   └─ close                       ├─ send response       │
+                                  └─ get_session: close ◀┘ resume
+ same result: open → use → close. Only difference: WHO is in charge.
+```
+
+The whole request as a sequence diagram:
+```
+ Browser/Arduino         FastAPI               get_session()          my route          display.db
+       │                   │                        │                     │                  │
+       │─ GET /api/settings▶                        │                     │                  │
+       │                   │── run until yield ────▶│                     │                  │
+       │                   │                        │ with Session(engine)│                  │
+       │                   │                        │  ── open ───────────┼─────────────────▶│
+       │                   │◀── yield session ──────│ (PAUSED)            │                  │
+       │                   │── read_settings(session) ───────────────────▶│                  │
+       │                   │                        ┊                     │── session.get ──▶│
+       │                   │                        ┊                     │◀── row id=1 ─────│
+       │                   │◀─────────────────────────────── return row ──│                  │
+       │◀─ {"layout":2,…} ─│                        ┊                     │                  │
+       │                   │── continue after yield▶│                     │                  │
+       │                   │                        │ end of `with`       │                  │
+       │                   │                        │  ── close ──────────┼─────────────────▶│
+```
+
+### Line by line: what runs on `curl /api/settings`
+```
+ 0  main.py:65  @app.get(...)        FastAPI sees `session: SessionDep` → run get_session first
+ 1  db.py:31    with Session(...)    OPEN
+ 2  db.py:32    yield session        PAUSE (get_session waits here)
+ 3  main.py:66  read_settings(session)
+ 4  main.py:68  get_or_create_settings(session)
+ 5  main.py:57    session.get(DisplaySettings, 1)      SELECT
+ 6  main.py:58    if row is None:                      (only TRUE the very first time)
+ 7-10 main.py:59-62  create row, add, commit, refresh  INSERT
+11  main.py:63    return row
+12  (FastAPI)  row → JSON → sent to curl
+13  db.py:32    resumes after yield  COMEBACK
+14  db.py:31    `with` ends          CLOSE
+```
+Second call: row exists → skips 7–10.
+
+### Owner vs borrower (C++ picture)
+```cpp
+void handle_request() {
+    auto session = std::make_unique<Session>(engine);  // db.py:31  owner = get_session
+    Row row = read_settings(*session);                 // main.py:66-68 borrows Session&
+                                                       //   route returns → NOT freed yet
+    send_json(row);                                    // response sent
+}                                                      // after yield → freed HERE
+```
+- ⚠️ My first guess was "freed when line 68 returns". **Wrong**: the route only
+  **borrows** it. It's freed **after the response is sent**, because FastAPI may still
+  need it while turning `row` into JSON.
+
+### Two requests at the same time
+- Each gets its **own** session. No queue, no "serve me first then the Arduino".
+- If I `commit` while the Arduino reads: it gets either the old or the new layout,
+  **never half** (all-or-nothing = **transaction**). Its next poll fixes it.
+
+```
+ time ──────────────────────────────────────────────────────────────▶
+
+ Arduino poll #1   [open ── read ── close]
+ me in /docs              [open ── read ── write ── commit ── close]
+ Arduino poll #2                             [open ── read ── close]
+
+        engine (1 for the whole app) ────────────────────────────────
+        display.db file (always there) ──────────────────────────────
+
+ case 1:  Arduino reads ── then I commit  → old layout now, new one on next poll (15 s)
+ case 2:  I commit ── then Arduino reads  → new layout right away
+```
+
+---
+
+## 16. HTTP methods: POST, PUT, PATCH, DELETE
+
+| Method | Meaning | Who picks the id? | Same request twice = ? |
+|---|---|---|---|
+| `GET` | read | — | nothing changes ✅ |
+| `POST` | **create** a new thing (or "do an action") | **server** | **2 things** ❗ |
+| `PUT` | **set the whole thing** at this URL (create **or** replace) | **client** | same result ✅ |
+| `PATCH` | **change some fields** of an existing thing | **client** | same result ✅ |
+| `DELETE` | remove it | **client** | same result ✅ (2nd time 404, but data state is the same) |
+
+- "Same result if repeated" = **idempotent**. Safe to **retry** after a lost answer on bad WiFi.
+- POST vs PUT is **not** "new vs old". It's **who picks the id**:
+  `POST /api/devices` (server picks 1, 2, 3 …) vs `PUT /api/places/0` (I know the slot).
+- Methods are about **URLs (things)**, not DB tables. `/api/display` reads 2 tables + weather.
+- Our API (spec §5):
+```
+ PATCH  /api/settings       change layout/rotate/poll (the row always exists → never POST)
+ PUT    /api/places/{0|1}   create or replace a slot
+ DELETE /api/places/{0|1}   remove a slot
+ POST   /api/devices        new device key, server picks the id   (Lesson 5)
+```
+- **Can I code anything inside?** Yes, FastAPI doesn't check. But the **outside world
+  believes the label**: browsers prefetch GET, caches store GET, crawlers follow GET links,
+  libraries retry PUT/PATCH/DELETE, browsers never auto-repeat POST.
+  A GET that deletes → a crawler wipes the data (really happened ~2005, Google Web Accelerator).
+- C++ picture: like `const` on a method. `const_cast` compiles, but everyone who trusted it
+  gets bugs. **Pick the method that tells the truth.**
+
+---
+
+## 17. PATCH: partial update + input schemas
+
+```
+ JSON body ──▶ SettingsUpdate ──▶ only sent fields ──▶ DisplaySettings row ──▶ commit
+               (422 if bad)       (exclude_unset)       (sqlmodel_update)
+```
+- **Input schema** (`SettingsUpdate`, `PlaceIn`) ≠ **table** (`DisplaySettings`, `Place`).
+  Why separate: the client must not send `id`, and the table has no limits (`layout 99`).
+  Name: **request schema / input DTO**.
+- PATCH model: every field **optional, default `None`**.
+- `model_dump(exclude_unset=True)` → only fields that were **in the JSON**.
+  `{"layout":1}` → `{"layout":1}`, rotate/poll untouched.
+- 🐛 I found: `{"layout": null}` **was sent** → `exclude_unset` keeps it → DB column is
+  `NOT NULL` → **500**. Fix: `exclude_none=True` too (ignore nulls).
+  Other option: reject null with 422 in the schema. (Ignore vs reject = design choice.)
+- PUT model (`PlaceIn`): **all fields required** → no `exclude_unset` needed (replace all).
+- `position` is **not** in `PlaceIn`: it's in the URL. Both places → they could disagree.
+
+### `PlaceIn` fields
+| Field | Example | For whom | Limits |
+|---|---|---|---|
+| `label` | `"amsterdam"` → stored `"AMSTERDAM"` | the **OLED** (becomes `city`) | 1–16 chars (fits 128 px) |
+| `query` | `"amsterdam"` | **me**: what I searched | ≥ 1 char |
+| `lat` | `52.37` | **weather lookup** | −90..90 (south pole … north pole) |
+| `lon` | `4.89` / `-74.01` | **weather lookup** | −180..180 (negative = west of London) |
+| `country` | `"NL"` | **me**: tell "Paris FR" from "Paris US" | exactly 2 (ISO 3166 alpha-2) |
+
+- **lat/lon** = exact spot on Earth. Names are ambiguous (Paris FR vs Paris, Texas), so we
+  store coordinates once and always ask weather by coordinates.
+- Want `HOME` on screen with Amsterdam weather? Change only `label`.
+
+---
+
+## 18. DB patterns I used
+
+### Seeding (row that must always exist)
+- `create_all()` makes **tables**, not **rows**. Fresh DB → settings row missing.
+- First version: **get-or-create** on every request (`if row is None: create`). Works, but
+  checks 1000s of times for something missing only once.
+- Better: **seed** once at start-up in `create_db_and_tables()`. Then `get_settings()` is
+  just `session.get(DisplaySettings, 1)`.
+- 🐛 I hit: `session.refresh(DisplaySettings(id=1))` → **"not persistent within this Session"**.
+  Each `DisplaySettings(...)` is a **new object**; the session only knows the one I `add`ed.
+  Didn't show on my machine because my DB already had the row → **always test on a fresh DB**.
+
+### Finding rows
+- `session.get(Model, 1)` → only by **primary key** (`id`).
+- Any other column → `select`:
+```python
+from sqlmodel import select
+row = session.exec(select(PlaceRow).where(PlaceRow.position == position)).first()  # or None
+rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()            # list
+```
+- `PlaceRow.position == position` doesn't compare now → SQLModel turns it into SQL
+  (**operator overloading**, like `operator==` in C++).
+- `session.query(...).filter(...)` = **old SQLAlchemy 1.x style** → `DeprecationWarning`
+  ("works today, may be removed later"). Use `session.exec(select(...))`.
+- "`select` not defined" = I forgot `from sqlmodel import select`, not that it doesn't exist.
+
+### Upsert (PUT)
+```python
+row = <find by position>
+if row is None: row = PlaceRow(position=position, **data)   # ** = unpack dict into kwargs
+else:           row.sqlmodel_update(data)
+add → commit → refresh → return
+```
+Same PUT twice → same `id` (found the row the 2nd time → update, not insert).
+
+### "Max 2 places" for free
+`Path(ge=0, le=1)` + `position` **UNIQUE** → there can never be a 3rd row. No counting.
+**Make illegal states unrepresentable.**
+
+### Status codes from my own code
+| Code | When | Example |
+|---|---|---|
+| **204** No Content | success, nothing to send back | DELETE worked |
+| **404** Not Found | **nothing at this URL** (no route **or** no data) | DELETE empty slot |
+| **409** Conflict | input is fine, but **clashes with current data** | delete the last place |
+| **422** | input itself is wrong, whatever the data | `/places/5`, `layout 5` |
+| **503** Service Unavailable | URL right, server **not ready** | `/api/display` with 0 places |
+- Check **404 before 409**: "does it exist?" before "is it allowed?". Else wrong reason
+  (DELETE empty slot 1 when only slot 0 exists would say "last place").
+- `raise HTTPException(status_code=..., detail="...")` → `{"detail": "..."}`.
+
+---
+
+## 19. Two `Place` classes on purpose (DB shape ≠ wire shape)
+
+```
+ models.Place (PlaceRow) = how WE store     schemas.Place = what the ARDUINO gets
+ id, position, label ─────── map ─────────▶ city  ← label
+ query, lat, lon, country                   tz, temp, hi, lo, hum, icon, status ← weather
+```
+- `get_display()` is the **translation layer**: settings row + place rows + weather → contract v1.
+- I can change DB columns freely; as long as the mapping builds the same `schemas.Place`,
+  **contract v1** is safe. (Search: **DTO mapping**, separate persistence model from API model.)
+- `from app.models import Place as PlaceRow` → avoids the name clash.
+- `fake_weather()` is one function on purpose: Lesson 3 swaps only that function.
+- Ordering: `.order_by(PlaceRow.position)` → slot 0 always first.
+
+---
+
+## 20. Tests with a temporary database
+
+### Swagger vs pytest
+| Swagger `/docs` | pytest |
+|---|---|
+| **manual**: I click, my eyes check | **automated**: `assert` checks |
+| real `data/display.db` | throw-away RAM DB |
+| to **explore** | to **protect** (**regression tests**) |
+
+### Why tests need their own DB
+Before step 6: tests used my **real** DB → passed only because it had places.
+`DATABASE_URL=sqlite:///./data/empty.db uv run pytest` → failed (`no such table`, because
+plain `TestClient(app)` skips `lifespan` → no tables). A good test gives the **same result
+every time, on any machine**.
+
+### The swap: `dependency_overrides`
+```
+ normal:  route ─ SessionDep ─▶ get_session      ─▶ data/display.db
+ tests:   route ─ SessionDep ─▶ override         ─▶ RAM DB (empty, seeded)
+                                ▲ app.dependency_overrides[get_session] = ...
+```
+My routes don't change at all → the payoff of **dependency injection**.
+`app.dependency_overrides.clear()` after the test, or the swap leaks into other tests.
+
+### In-memory SQLite
+`create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)`
+- `sqlite://` with no file = **RAM only**, gone after the test.
+- `StaticPool` = always the **same connection**; an in-memory DB exists only inside one
+  connection, a 2nd one would see a different empty DB.
+
+### Fixtures (`tests/conftest.py`) = `yield` again!
+```python
+@pytest.fixture
+def client(session):        # asks for another fixture by name
+    ...setup...
+    yield TestClient(app)   # the test runs here
+    ...cleanup...           # pytest makes "call 2" after the test
+```
+- `conftest.py` is loaded automatically; every test file can use its fixtures.
+- A test asks for a fixture by **parameter name**: `def test_x(client):` (like `SessionDep`).
+- Each test gets a **fresh** DB → **test isolation**: tests can't affect each other, any order.
+```
+ test_patch_layout      → [new RAM db: layout 2] → PATCH 1 → layout 1 → thrown away
+ test_patch_bad_layout  → [new RAM db: layout 2] → PATCH 5 → 422     → still 2 ✅
+```
+
+### Writing a test: Arrange, Act, Assert
+```python
+def test_delete_last_place_409(client):
+    client.put("/api/places/0", json=AMS)     # Arrange
+    r = client.delete("/api/places/0")        # Act
+    assert r.status_code == 409               # Assert
+```
+- A failing `assert` **stops the test there**; lines after it never run.
+- **Guard assertion**: check `status_code == 200` first, so a 503 gives a clear message
+  instead of a confusing "keys differ".
+- Make a test **fail once on purpose** (`== 2` instead of `== 1`) → proves it tests something.
+
+### Reading pytest output (bottom up)
+```
+ ① last line            1 failed, 9 passed          ← score
+ ② FAILED line          tests/test_x.py::test_name  ← which test
+ ③ lines starting "E"   assert 503 == 200           ← what went wrong
+```
+Shorter: `uv run pytest -q --tb=line`.
+
+### Is changing a test allowed?
+| Situation | OK? |
+|---|---|
+| App broke → change `== 200` to `== 503` to make it green | ❌ cheating, hides a bug |
+| Test's **setup** was wrong/missing → fix Arrange, checks unchanged | ✅ (contract test, step 6) |
+| Spec changed → update checks **and** say why | ✅ on purpose |
+
+---
+
+## 21. Words to search later
 
 - **ASGI**, **routing**, **request validation**
 - **Pydantic**, **schema**, **lax mode** vs strict mode
@@ -333,4 +839,18 @@ packet only to a socket whose IP matches the packet's **destination IP**.
 - **keep-alive**, **TCP TIME_WAIT**
 - **dead code**
 - **loopback**, **bind address**, **0.0.0.0 wildcard**, **connection refused**
-- **contract test** (next: Lesson 1 step 4)
+- **contract test**
+- **Twelve-Factor App**, **environment variables**, **module-level singleton**
+- **.dockerignore**, **build context**, **rotating a secret**
+- **persistence**, **single source of truth**, **stateless app**, **persistent volume**, **CI/CD**
+- **ORM**, **transaction**, **registry pattern**, **import side effects**
+- **application lifecycle**, **startup/shutdown hooks**, **context manager**
+- **asynchronous I/O**, **event loop**, **coroutine**, **blocking call**
+- **generator**, **`yield`**, **coroutine**, **context manager**, **RAII**, **resource leak**
+- **session-per-request**, **dependency injection**, **FastAPI dependencies with yield**,
+  **AsyncExitStack**, **get-or-create**
+- **idempotent**, **REST**, **safe methods**, **HTTP 204 / 404 / 409 / 503**
+- **partial update**, **request schema / DTO**, **exclude_unset**, **seeding**, **upsert**
+- **operator overloading**, **DeprecationWarning**, **make illegal states unrepresentable**
+- **pytest fixture**, **conftest.py**, **dependency_overrides**, **in-memory SQLite / StaticPool**
+- **test isolation**, **Arrange-Act-Assert**, **guard assertion**, **regression test**
