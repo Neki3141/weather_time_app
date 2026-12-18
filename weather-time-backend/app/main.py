@@ -6,6 +6,8 @@ from sqlmodel import Session, select
 from contextlib import asynccontextmanager
 from app.db import create_db_and_tables, SessionDep
 from app.models import DisplaySettings, Place as PlaceRow
+from app.weather import geocode, get_weather
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -76,6 +78,12 @@ def put_place(
     return row
 
 
+@app.get("/api/places/search")
+async def search_places(q: Annotated[str, Query(min_length=1)]):
+    # TODO: return the result of geocode(q)   (remember: it's async → you need await)
+    return await geocode(q)
+
+
 @app.delete("/api/places/{position}", status_code=204)
 def delete_place(
     position: Annotated[int, Path(ge=0, le=1)],
@@ -100,40 +108,14 @@ def delete_place(
     session.commit()
 
 
-
-def fake_weather() -> dict:
-    """Placeholder until Lesson 3. Same numbers as the fake server's city 1."""
-    # TODO: return a dict with tz, temp, hi, lo, hum, icon, status
-    #       (copy AMSTERDAM's values from the old code: 3600, 7, 9, 3, 82, "04d", "CLOUDY")
-    return {
-        "tz": 3600,
-        "temp": 7,
-        "hi": 9,
-        "lo": 3,
-        "hum": 82,
-        "icon": "04d",
-        "status": "CLOUDY"
-    }
-    ...
-
-
 @app.get("/api/display", response_model=DisplayPayload)
-def get_display(session: SessionDep):
-    # TODO 1: settings = get_settings(session)            (you already have it)
-    # TODO 2: rows = all places, ordered by position
-    #         hint: session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
-    # TODO 3: if there are no rows → raise HTTPException 503, detail "no places configured"
-    # TODO 4: places = one schemas.Place per row:
-    #         Place(city=row.label, **fake_weather())
-    #         (a list comprehension is nice here:  [ ... for row in rows ])
-    # TODO 5: build the DisplayPayload like before, but with
-    #         layout/rotate/poll from settings, and your new places list
-    # TODO 6: return it the same way as before (compact JSON Response), don't change this part
+async def get_display(session: SessionDep):          # <- now async: it awaits the network
+
     settings = get_settings(session=session)
     rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
     if not rows:
         raise HTTPException(status_code=503, detail="no places configured")
-    places = [Place(city=row.label, **fake_weather()) for row in rows]
+    places = [Place(city=row.label, **(await get_weather(row.lat, row.lon))) for row in rows]
     payload = DisplayPayload(
         v=1,
         layout=settings.layout,
@@ -143,6 +125,7 @@ def get_display(session: SessionDep):
         places=places
     )
     return Response(content=payload.model_dump_json(), media_type="application/json")
+
 
 
 

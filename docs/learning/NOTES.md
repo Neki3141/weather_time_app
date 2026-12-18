@@ -830,7 +830,180 @@ Shorter: `uv run pytest -q --tb=line`.
 
 ---
 
-## 21. Words to search later
+## 21. My server calls another server (httpx, geocoding)
+
+- My server is now also a **client**: `/api/places/search` → my FastAPI → OpenWeatherMap geocoding.
+- `httpx` = "curl inside Python". `httpx.AsyncClient` is the async version.
+- Send params as a **dict** (`params={...}`), not by gluing the URL myself → httpx escapes
+  spaces etc. ("ho chi minh" works).
+- Why geocode at all: "Paris" = France *and* Texas. Admin picks one once → we store lat/lon →
+  weather is looked up by coordinates.
+- Return only the fields I need (`name, country, lat, lon`) → **don't leak upstream data**;
+  my API decides its own shape.
+- Always set a **timeout** (`timeout=5`): otherwise a slow upstream can hang my request.
+
+## 22. `await` is not an interrupt
+
+- **Interrupt (Arduino ISR)** = *preemptive*: hardware stops `loop()` anywhere, any time.
+- **`await`** = *cooperative*: the function **chooses** to pause, only at `await`, so the
+  event loop can run other requests while waiting for the network.
+- Closest Arduino idea: the **no-`delay()` pattern** (`if (millis() - start < X) return;`).
+  `time.sleep()` / blocking calls inside `async def` = `delay()` → freezes *everything*.
+- `await` only works inside `async def` (otherwise SyntaxError), because only `async def`
+  functions are compiled so they can pause and resume with their local variables kept.
+- Calling an async function does **not** run it: `geocode(q)` returns a **coroutine** object.
+  `await geocode(q)` runs it and gives the result.
+
+## 23. Does one bad request crash the whole server? No.
+
+- Starlette's `ServerErrorMiddleware` catches any unhandled exception **per request** →
+  logs the traceback → that one client gets **500** → the server keeps running.
+- What *can* take a server down, and the protection:
+
+| Danger | Example | Protection |
+|---|---|---|
+| Blocking the event loop | `time.sleep(10)` in `async def` | `await` + async libraries |
+| Waiting forever | upstream never answers | timeouts |
+| Too much input | huge body, 1M-char `q` | validation (Pydantic, `Query(max_length=...)`) → 422 |
+| Too many requests | 10 000 req/s | rate limiting, reverse proxy (**DoS**) |
+| Process dies | out of memory, reboot | restart policy (Docker `restart: unless-stopped`) |
+
+- Idea: **defense in depth** — several layers, each catching what the others miss.
+
+## 24. Two kinds of upstream failure + which status code
+
+- **Nobody answered** (DNS fail, network down, timeout) → httpx **raises** an exception
+  (`ConnectError`, `TimeoutException`, all children of `httpx.HTTPError`) → `try/except`.
+- **They answered "no"** (wrong key 401, rate limit 429) → httpx does **not** raise; it's a
+  normal response → check `r.status_code` (or call `r.raise_for_status()` inside the `try`,
+  which raises `HTTPStatusError`, also a child of `httpx.HTTPError`). **I need both checks.**
+  Without the status check: wrong key → OWM returns a dict `{"cod":401,...}` → my list
+  comprehension crashes → 500.
+- Status codes = **whose fault**:
+
+| Code | Meaning | Example in search |
+|---|---|---|
+| 422 | **client** sent bad input | `?q=` empty (`min_length=1`), checked before my code runs |
+| 502 | **upstream** (server behind me) failed — "Bad Gateway" | OWM down or answers an error |
+| 500 | **my code** has a bug / unhandled exception | `item["name"]` on a dict |
+
+- In a good API, a 500 = "a bug I forgot to handle".
+- **Don't pass OWM's code through.** A status code describes client ↔ *my* server. OWM 401 =
+  *my* key is bad, not the user's login; OWM 404 = *my* config is wrong. All → **502**.
+  This is **abstraction / not leaking implementation details** (I could swap weather providers
+  and clients wouldn't notice).
+- Put the detail in the **server log** for me: `print(f"OWM error: {r.status_code}")`.
+  Never log `r.url` — it contains `appid=KEY`.
+- Optional finer codes: 504 Gateway Timeout, 503 Service Unavailable (rate-limited).
+- Reading a traceback: **bottom line** = the real error; scroll up to the first line in
+  **my** file = where my code was; the middle (httpx/anyio/starlette) can usually be skipped.
+
+## 25. Swagger, validation and who can see my API
+
+- `/docs` is JavaScript **in my browser**. It reads `/openapi.json` and checks rules itself
+  (red box, **no request sent**, no status code). `curl` sends anything → the server answers 422.
+- **Client-side validation** = convenience only. **Server-side validation** = real protection.
+  Rule: **never trust the client.** The Arduino calls `/api/display` directly, so protection
+  must live on the server.
+- Who can open `/docs` = whoever can reach the port:
+  `fastapi dev` (127.0.0.1) → only my PC; `--host 0.0.0.0` → everyone on my WiFi;
+  port-forwarded → the internet (don't).
+- `/docs` gives attackers a free endpoint list (**reconnaissance**) — hiding it
+  (`FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`) slows them a bit, but it's
+  **security through obscurity**. Hiding the door ≠ locking it. The real lock = auth on every
+  endpoint (Lesson 4 JWT, Lesson 5 device keys).
+
+## 26. How the Arduino knows the time and date (`utc` + `tz`)
+
+- The payload has **two** time numbers:
+  - `utc` (top level) = **Unix time**: seconds since 1970-01-01 00:00 UTC. Same number
+    everywhere on Earth at the same moment. Server: `int(time.time())`.
+  - `tz` (per city) = **UTC offset** in seconds. Hanoi UTC+7 → `25200`.
+- Firmware: `local = utc + tz` → `lib/core/clock/LocalTime` does the calendar maths
+  (days since 1970 → year/month/day, hh:mm:ss). No internet needed for that part.
+- Between polls `DeviceClock` keeps ticking with `millis()`, anchored to the last `utc`.
+- **DST**: OWM's `timezone` already includes daylight saving (Amsterdam 3600 winter,
+  7200 summer). Fresh `tz` every poll → the clock switches by itself. That's why the
+  **server** owns time zones, not the firmware.
+- Words: a **UTC offset** (+7 h) ≠ a **time zone** (`Asia/Ho_Chi_Minh`, the *rules* that
+  produce offsets).
+
+## 27. Icons: OWM code → firmware bitmap
+
+- OWM `icon` = **2 digits (weather type) + `d`/`n` (day/night)**, e.g. `04d`, `01n`.
+- The server **passes `icon` through unchanged**; the firmware maps it
+  (`lib/core/weather/Weather.cpp:5-20`):
+
+| code | means | firmware icon |
+|---|---|---|
+| `01d` / `01n` | clear | Sun / Moon |
+| `02` | few clouds | PartlyCloudy |
+| `03`, `04` | clouds | Cloud |
+| `09`, `10` | rain | Rain (Drizzle if status is `DRIZZLE`) |
+| `11` | thunderstorm | Storm |
+| `13` | snow | Snow |
+| `50` | mist/fog | Fog |
+
+- Bitmaps come from `tools/gen_icons.py` → `src/display/IconData.h`.
+- OWM has **no "sunny"**: `main` is `Clear` day *and* night. Only the icon's `d`/`n`
+  tells them apart → that's why `map_status(main, icon)` needs the icon.
+- The firmware checks exact words (`"DRIZZLE"` picks the drizzle icon for `09`) →
+  the contract is about **values** too, not just field names.
+
+## 28. Test structure: `conftest.py`, unit vs API tests
+
+- **`conftest.py`** = "**conf**iguration for **test**s". pytest finds it by itself.
+  Fixtures in `tests/conftest.py` are usable in every test file under `tests/` **without
+  importing** — pytest matches them by **name** (`def test_x(client):`).
+  One `conftest.py` per folder possible; deeper ones add to / override higher ones.
+  - `conftest.py` = shared **setup** (fake DB, test client, clear the cache)
+  - `test_*.py` = the actual **checks**
+- Watch out: pytest also collects `*_test.py` (that's how `debug_test.py` ran by accident).
+- Two ways to organise files:
+
+| Style | Example | Good when |
+|---|---|---|
+| Mirror the source | `weather.py` ↔ `test_weather.py` | many small modules / libraries |
+| **By feature** (mine) | `test_settings.py`, `test_places.py` | web APIs: one feature crosses schemas + models + routes |
+
+- Two **kinds** of test:
+
+| Kind | Calls | Example |
+|---|---|---|
+| **Unit** | one function directly, no client/DB | `map_status("Clear","01n") == "CLEAR"` |
+| **Integration / API** | an endpoint via `client` (route + DB + mocked OWM) | `GET /api/display` → 200, right temp |
+
+- **Test pyramid**: many fast unit tests, fewer API tests, very few end-to-end (= look at the OLED).
+- My layout — one file per feature, **unit tests first, then API tests** inside each:
+
+```
+tests/
+  conftest.py         shared fixtures: session, client, clear_weather_cache
+  test_contract.py    contract v1 shape (the hard rule)
+  test_settings.py    GET/PATCH /api/settings
+  test_places.py      PUT/DELETE places (later: search)
+  test_weather.py     unit: map_status, to_contract
+                      API:  /api/display with mocked OWM (mapping, cache hit, down → 503, stale)
+  (Lesson 4: test_auth.py, Lesson 5: test_devices.py)
+```
+
+- Where does a new test go? Ask: **which feature breaks if this test fails?** → that file.
+
+## 29. respx: faking OpenWeatherMap in tests
+
+- **What:** a library that sits inside **httpx** and answers requests **before they leave my
+  computer**. `respx.get(WEATHER_URL).mock(return_value=httpx.Response(200, json=...))`
+  → my code gets that fake answer. `side_effect=httpx.ConnectError(...)` → fake "network down".
+- **Why:**
+  - Tests must never hit the real OWM (internet down, quota, weather changes → **flaky** tests).
+  - I can **choose** the answer: fixed numbers, OWM down, OWM 500 — things real OWM can't do on demand.
+  - Only the network is fake; `fetch_weather`, `to_contract`, the cache run for real.
+  - Any request I didn't mock **fails the test** → "no network in tests" is enforced.
+  - `route.call_count` → I can check how many times OWM was called (cache hit = 1).
+- Usage: `@respx.mock` on the test. Proof it works: `OWM_API_KEY=wrongkey uv run pytest -q` stays green.
+- Words: **mock**, **test double** (same idea as `dependency_overrides` for the DB).
+
+## 30. Words to search later
 
 - **ASGI**, **routing**, **request validation**
 - **Pydantic**, **schema**, **lax mode** vs strict mode
@@ -854,3 +1027,12 @@ Shorter: `uv run pytest -q --tb=line`.
 - **operator overloading**, **DeprecationWarning**, **make illegal states unrepresentable**
 - **pytest fixture**, **conftest.py**, **dependency_overrides**, **in-memory SQLite / StaticPool**
 - **test isolation**, **Arrange-Act-Assert**, **guard assertion**, **regression test**
+- **httpx**, **geocoding**, **query string / URL encoding**, **timeout**
+- **preemptive vs cooperative multitasking**, **event loop**, **coroutine**
+- **ServerErrorMiddleware**, **DoS**, **rate limiting**, **defense in depth**
+- **HTTP 502 Bad Gateway / 504 Gateway Timeout**, **raise_for_status**, **exception hierarchy**,
+  **leaky abstraction**, **reading a traceback**
+- **client-side vs server-side validation**, **never trust the client**, **reconnaissance**,
+  **security through obscurity**, **bind address**
+- **Unix time / epoch**, **UTC offset vs time zone**, **DST**, **IANA tz database**
+- **conftest.py**, **pytest fixture discovery**, **unit vs integration test**, **test pyramid**, **mock / test double**, **respx**, **test isolation**

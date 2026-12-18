@@ -2,29 +2,22 @@
 
 Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-11-server-design.md`. Notes by topic: `docs/learning/NOTES.md`.
 
-## ▶ Next session (handover, written 2026-12-13)
+## ▶ Next session (handover, written 2026-12-18)
 
-**Where we are:** Lesson 2, all 6 steps done, `uv run pytest -q` → 10 passed (also on an empty DB).
-Notes for today: `NOTES.md` §15–20 (sessions/yield, HTTP methods, PATCH, DB patterns, two `Place`s, tests).
+**Where we are:** Lesson 3, all 5 steps done. `uv run pytest -q` → 15 passed, also with
+`OWM_API_KEY=wrongkey` (no test touches the internet). Notes: `NOTES.md` §21–29.
 
-**Finish Lesson 2 (5 min):**
-- [ ] On the real board: `PATCH /api/settings {"layout":1}` → wait 15 s → OLED switches; then back to 2
-- [ ] Write 1–3 "What I learned" lines for Lesson 2 (bottom of this file)
+**Finish Lesson 3:**
+- [ ] "Done when" part 2 on the real board: cut the server's internet → OLED keeps showing weather
+- [ ] Write 1–3 "What I learned" lines for Lesson 3 (bottom of this file)
+- [ ] Commit Lesson 3 on `backend` (`weather.py` and `test_weather.py` are still untracked)
 
-**Small cleanup (optional, before Lesson 3):**
-- [ ] `app/db.py:23-27`: `session = Session(engine)` … `session.close()` → use `with Session(engine) as session:`
-      (if `commit()` raises, the manual `close()` is skipped)
-- [ ] Remove leftover `...` lines (`app/main.py:117`, and in `tests/*.py`) and old `# TODO` comments
-- [ ] Commit Lesson 2 on the `backend` branch
+**Small cleanup (optional):**
+- [ ] `weather.py` logs: use `%s` + arguments instead of f-strings; "OWM down" = `warning`, not `error`
+- [ ] `weather.py`: a comment on why `_cache` has no size limit (or add one, max ~8 entries)
+- [ ] Remove leftover `# TODO` comments and `...` lines
 
-**Prepare for Lesson 3 (real weather):**
-- [ ] Make a free account at openweathermap.org → copy the API key into `.env` as `OWM_API_KEY=...`
-      (new keys can take up to ~2 hours to start working, so do this **before** class)
-- [ ] Never commit the key: check `git status` doesn't show `.env`
-- [ ] Try it once in the terminal (replace KEY):
-      `curl "https://api.openweathermap.org/data/2.5/weather?lat=52.37&lon=4.89&units=metric&appid=KEY"`
-      and look at `main.temp`, `main.humidity`, `weather[0].icon`, `weather[0].main`, `timezone`
-- Lesson 3 starts with: why `async def` + `httpx` for calling another server (`NOTES.md` §14 is the warm-up)
+**Next: Lesson 4, admin authentication** (hashing vs encryption, Argon2, JWT).
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
@@ -55,11 +48,11 @@ Concepts: SQLite, ORM, SQLModel tables, sessions, dependency injection (`Depends
 
 ## Lesson 3 — Real weather
 Concepts: calling external APIs, async/await, httpx, API keys, caching, failure handling, mocking.
-- [ ] Get an OpenWeatherMap key; put it in `.env`
-- [ ] `GET /api/places/search?q=` using the Geocoding API
-- [ ] `weather.py`: fetch current weather, map to contract fields, status mapping table
-- [ ] TTL cache per place; serve stale data when OWM is down
-- [ ] Tests with `respx` (success, OWM error, cache hit)
+- [x] Get an OpenWeatherMap key; put it in `.env`
+- [x] `GET /api/places/search?q=` using the Geocoding API
+- [x] `weather.py`: fetch current weather, map to contract fields, status mapping table
+- [x] TTL cache per place; serve stale data when OWM is down
+- [x] Tests with `respx` (success, OWM error, cache hit)
 **Done when:** your real city's temperature shows on the display, and turning off WiFi on the server doesn't blank the screen.
 
 ## Lesson 4 — Admin authentication

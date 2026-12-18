@@ -7,6 +7,8 @@ from app.main import app
 from app.db import get_session
 from app.models import DisplaySettings
 
+from app.weather import _cache
+
 
 @pytest.fixture
 def session():
@@ -39,3 +41,11 @@ def client(session):
     app.dependency_overrides[get_session] = get_session_override
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)       # autouse = runs for EVERY test, without being asked
+def clear_weather_cache():
+    # TODO: empty _cache before the test   (hint: dicts have a .clear() method)
+    _cache.clear()
+    yield
+

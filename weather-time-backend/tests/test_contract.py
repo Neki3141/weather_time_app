@@ -1,16 +1,21 @@
 import argparse
 import sys
+import respx
+import httpx
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from app.weather import WEATHER_URL
 
 from app.main import app
+from tests.test_weather import OWM_OK
+
 
 # fake_server.py lives in ../tools — let Python find it
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import fake_server  # noqa: E402
 from fastapi.testclient import TestClient
-from app.main import app
+
 AMS = {"label": "amsterdam", "query": "amsterdam", "lat": 52.37, "lon": 4.89, "country": "NL"}
 NY  = {"label": "new york",  "query": "new york",  "lat": 40.71, "lon": -74.01, "country": "US"}
 
@@ -28,8 +33,11 @@ def test_health(client : TestClient):
     assert response.json() == {"ok": True}
     ...
 
-
+@respx.mock
 def test_display_matches_fake_server_shape(client : TestClient):
+    # respx intercepts ALL httpx requests inside this test, so we can fake OWM's answer
+    respx.get(WEATHER_URL).mock(return_value=httpx.Response(200, json=OWM_OK))
+
     ref = reference_payload()
     # TODO: GET /api/display, assert status 200, ours = response.json()
     # TODO: assert set(ours.keys()) == set(ref.keys())
