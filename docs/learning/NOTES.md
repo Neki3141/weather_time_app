@@ -1003,7 +1003,150 @@ tests/
 - Usage: `@respx.mock` on the test. Proof it works: `OWM_API_KEY=wrongkey uv run pytest -q` stays green.
 - Words: **mock**, **test double** (same idea as `dependency_overrides` for the DB).
 
-## 30. Words to search later
+## 30. Entry points and `if __name__ == "__main__"`
+
+- **Two kinds of file:**
+  - **Toolbox file** (`models.py`, `schemas.py`, `db.py`, `security.py`, `weather.py`): only
+    **describes** things (classes, functions). Other files import it. Started alone, it does
+    nothing (`uv run python -m app.models` prints nothing). → no `if` needed.
+  - **Startup file / entry point** (`cli.py`): has a **job** to do, and I start it myself
+    with `python`. → ends with:
+    ```python
+    if __name__ == "__main__":
+        main()
+    ```
+- **`__name__`:** Python gives the file I **start** the name `"__main__"` (whatever the file is
+  called). An **imported** file gets its real dotted name: `app/hello.py` → `"app.hello"`.
+  So the `if` means "do the job only when started, not when imported" — a test can do
+  `from app.cli import create_admin` without the CLI starting and waiting for input.
+- **`main()`** is just a normal name by convention: the "reception desk" that reads the command
+  line (`create-admin`) and calls the right function. Easy to add more commands later.
+- **Why `main.py` has no `if`:** `fastapi dev app/main.py` starts the **fastapi tool**, which
+  *imports* `app.main` (`__name__ == "app.main"`), finds `app = FastAPI(...)` and runs uvicorn.
+  The start code lives inside the tool. The file name `main.py` is not special.
+- **Dotted names:** `python -m app.cli` / `import app.hello` / `from app.db import engine`
+  — folder `app` + file `cli` → `app.cli`. `import hello` fails (`ModuleNotFoundError`) if the
+  file is in `app/`.
+- **Two programs, one database:**
+  ```
+  server: fastapi dev app/main.py      CLI: python -m app.cli create-admin
+     (runs until Ctrl+C)                  (asks, saves, exits)
+            └──── both use models.py, db.py, security.py ────┘
+                     and the same data/display.db
+  ```
+  - Each running program is a **process** with its **own memory**. They share only the DB file.
+    (Weather `_cache` lives only in the server process; a restart erases it. Users in the DB stay.)
+  - **Process isolation:** if the CLI crashes, the server keeps running (and the other way round).
+  - A crash mid-save can't leave "half a user": `commit()` is **all or nothing** (a transaction).
+  - `fastapi dev` actually shows 2 processes: a file watcher (auto-reload) + the real server.
+- **`create_db_and_tables()`:** call it **once per program start**, before the first DB use
+  (server: `lifespan`, tests: `conftest.py`, CLI: start of `create_admin()`). It is
+  **idempotent** — only creates what's missing, same file. ⚠️ It never adds new **columns** to an
+  existing table → in dev, delete `data/display.db`; real projects use **migrations** (Alembic).
+- Words: **entry point**, **`__name__ == "__main__"`**, **process**, **process isolation**,
+  **transaction / atomic / ACID**, **idempotent**, **migrations / Alembic**.
+
+## 31. Admin login: hashing, JWT, OAuth2, and the CLI
+
+### Passwords: hash, don't encrypt
+- **Encryption** can be reversed with a key. **Hashing** is one-way: nobody can get the
+  password back, not even me. Login check = hash what was typed, compare with the stored hash.
+- **Salt:** random value mixed in per password → same password gives a different hash every
+  time → pre-computed lists (**rainbow tables**) are useless. The salt is stored inside the
+  hash string: `$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>`. `pwdlib` handles it.
+- **Argon2** is slow on purpose (~60 ms): fine for one login, terrible for a billion guesses.
+- Stolen `password` column → thief logs in at once (and tries it on my email). Stolen hashes →
+  thief must guess, slowly.
+
+### The CLI (`create-admin`)
+- No signup endpoint: anyone on the WiFi could make themselves admin.
+- First admin can't come from the API (nobody to log in yet) → CLI on the server machine.
+  Only someone with access to the machine (or Docker container) can use it.
+- It's also my **recovery path** ("**break-glass**" tool): deleted the admin or locked out →
+  make a new one.
+- Rule: never let someone **who isn't already an admin** create an admin through the API.
+  A later "add user" endpoint is OK if it's protected by login.
+- **Fail fast:** check the username *before* asking for passwords.
+- The friendly "already exists" check isn't the real protection: two CLIs at once could both
+  see "free" (**check-then-act race**). The real guard is `unique=True` in the database.
+- `sys.exit(1)`: 0 = success, anything else = error. Scripts read it (`cmd1 && cmd2`).
+
+### JWT tokens
+- HTTP has no memory → log in once, get a **token**, send it with each request (festival wristband).
+- `header.payload.signature`. Payload `{"sub": "kien", "exp": 1797612753}`.
+  Signature made with `JWT_SECRET` → change one letter of the payload and it's rejected.
+- **Signed ≠ secret:** the payload is only base64, anyone can read it (jwt.io). No passwords in it.
+- `JWT_SECRET` = master key (anyone with it can make tokens) → 64 random hex chars, in `.env`.
+- `exp` limits damage from a stolen token. Shorter = safer, but I must **log in** more often
+  (big apps: short token + **refresh token**).
+- Same payload in the same second → identical token. JWT is **deterministic** (no salt);
+  that's fine, it only has to be impossible to fake.
+- PyJWT checks `exp` only **if it exists** → `options={"require": ["exp", "sub"]}`.
+  Not exploitable today, but catches future mistakes (**defense in depth / hardening**).
+  Bug vs vulnerability vs weakness.
+- Found it with a test → kept it as a **regression test** in `tests/test_security.py`.
+  **TDD:** red test first (proves the problem), then fix → green.
+
+### The login route `POST /api/auth/token`
+- **OAuth2 password flow** = standard shape, so `/docs` "Authorize" understands it:
+  request is a **form** (`username=..&password=..`, `OAuth2PasswordRequestForm`),
+  response is `{"access_token": "eyJ...", "token_type": "bearer"}`.
+- **401 Unauthorized** = "I don't know who you are" + header `WWW-Authenticate: Bearer`.
+- Wrong user and wrong password → the **same** error, otherwise attackers learn which
+  usernames exist (**username enumeration**).
+- `if user is None or not verify_password(...)`: `or` stops early → never touches
+  `user.password_hash` when user is None.
+- **But the time still leaks it** (measured): existing user 62.6 ms (Argon2 runs),
+  unknown user 2.7 ms (no Argon2). = **timing attack / side channel**.
+  Fix: when the user doesn't exist, still run `verify_password` against a `DUMMY_HASH`
+  (made once when `security.py` loads) → both take ~60 ms.
+- Words: **hash vs encryption**, **salt**, **rainbow table**, **Argon2**, **JWT**,
+  **bearer token**, **refresh token**, **OAuth2 password flow**, **username enumeration**,
+  **timing attack**, **side channel**, **break-glass**, **check-then-act race**, **TDD**,
+  **regression test**.
+
+### Reading a JWT ≠ trusting it (and why `/api/me` exists)
+- Nothing here is **encrypted**. A JWT is **signed**: the payload is base64, anyone can read it.
+- Two different things people call "decode":
+  | | Who can do it | What it tells you |
+  |---|---|---|
+  | **Read** the payload | anyone (page, jwt.io) | "this token *says* it's kien" |
+  | **Verify** the signature | only the server (has `JWT_SECRET`) | "this token is **real**, unchanged, not expired" |
+- Banknote: anyone can read "100", only the bank can tell if it's fake. A fake token also *says* `"sub": "kien"`.
+- So the client treats the token as **opaque** (a sealed envelope it carries but doesn't open).
+- **Who does what:**
+  - `POST /api/auth/token`: password in → **token out** (the only route that gives tokens).
+  - `GET /api/me`: token in → **verified** "you are kien" out. Admin page (Lesson 6) calls it on load:
+    200 → print the name + show settings; 401 → show the login form.
+  - Other protected routes: token in → do their job.
+- Any protected route also "checks" the token, but `PATCH` would **change data** just to test a login
+  (checks should use **safe methods**, `GET`), and none of them say **who** you are.
+  **One route, one job.** Pattern name: **whoami / current-user endpoint** (GitHub `GET /user`).
+- Debugging: something gives 401? Call `/api/me`. Also 401 → the token is the problem.
+  200 → the token is fine, look at the other route.
+- `/api/me` returns only `username` + `created_at`, never `password_hash`: leaked hashes can be
+  attacked **offline** (no login limit). Return an **allowlist** of fields, not the whole row.
+- A correctly signed, unexpired token can still belong to nobody (user deleted after login).
+  JWTs are **stateless** (server keeps no list, can't cancel one) → `get_current_user` checks the
+  user still exists.
+
+### Bearer token vs cookie
+- **Cookie:** lives in the browser's cookie jar, sent **automatically** with every request to that site.
+- **Bearer token** (ours): lives wherever the page's JavaScript puts it (memory / `localStorage`),
+  sent **only** when code adds `Authorization: Bearer eyJ...`.
+- The server never "loads" a login: HTTP has no memory, it only sees what each request carries.
+- Proof: `/docs` → Authorize → `/api/me` 200 → refresh page (F5) → 401. Swagger kept the token
+  only in page memory.
+- Cookies have their own problem: **CSRF** (browser sends them even when another site triggers
+  the request). Bearer tokens avoid it.
+
+### Protecting routes
+- `user: CurrentUser` when the route needs to know **who**; `dependencies=[Depends(get_current_user)]`
+  when it only needs "must be logged in" (no unused parameter).
+- Not protected with JWT: `/health` (Docker), `/api/auth/token` (login itself), `/api/display`
+  (Arduino can't log in → device key in Lesson 5).
+
+## 32. Words to search later
 
 - **ASGI**, **routing**, **request validation**
 - **Pydantic**, **schema**, **lax mode** vs strict mode
@@ -1036,3 +1179,6 @@ tests/
   **security through obscurity**, **bind address**
 - **Unix time / epoch**, **UTC offset vs time zone**, **DST**, **IANA tz database**
 - **conftest.py**, **pytest fixture discovery**, **unit vs integration test**, **test pyramid**, **mock / test double**, **respx**, **test isolation**
+- **entry point**, **process isolation**, **transaction / ACID**, **migrations / Alembic**, **hash vs encryption**, **salt**, **rainbow table**, **Argon2**
+- **JWT**, **bearer token**, **refresh token**, **OAuth2 password flow**, **username enumeration**, **timing attack / side channel**, **break-glass**, **check-then-act race**, **defense in depth**
+- **signed vs encrypted**, **opaque token**, **whoami endpoint**, **stateless**, **allowlist**, **offline attack**, **session cookie**, **CSRF**, **safe methods**

@@ -3,11 +3,17 @@ from fastapi.testclient import TestClient
 from sqlmodel import SQLModel, Session, create_engine
 from sqlmodel.pool import StaticPool
 
+#database models
 from app.main import app
 from app.db import get_session
 from app.models import DisplaySettings
 
+# cache module
 from app.weather import _cache
+
+# Auth models
+from app.models import User
+from app.security import get_current_user
 
 
 @pytest.fixture
@@ -28,20 +34,6 @@ def session():
         session.commit()
         yield session
 
-@pytest.fixture
-def client(session):
-    # TODO 4: def get_session_override():
-    #             return session
-    # TODO 5: app.dependency_overrides[get_session] = get_session_override
-    #         ("when a route asks for get_session, use mine instead")
-    # TODO 6: yield TestClient(app)
-    # TODO 7: app.dependency_overrides.clear()           ← undo the swap after the test
-    def get_session_override():
-        return session
-    app.dependency_overrides[get_session] = get_session_override
-    yield TestClient(app)
-    app.dependency_overrides.clear()
-
 
 @pytest.fixture(autouse=True)       # autouse = runs for EVERY test, without being asked
 def clear_weather_cache():
@@ -49,3 +41,19 @@ def clear_weather_cache():
     _cache.clear()
     yield
 
+@pytest.fixture
+def client(session):
+    
+    def get_session_override():
+        return session
+
+
+    #  It's never saved and never checked, it just "is" the logged-in user.
+    def get_current_user_override():
+        return User(username="testuser", password_hash="dummyhash") 
+    app.dependency_overrides[get_session] = get_session_override
+    # This line registers the override for get_current_user, so that it returns a dummy user for testing purposes. 
+    # This allows tests to bypass authentication and focus on testing other functionality.
+    app.dependency_overrides[get_current_user] = get_current_user_override
+    yield TestClient(app)
+    app.dependency_overrides.clear()

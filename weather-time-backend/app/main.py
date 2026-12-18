@@ -1,5 +1,5 @@
 import time
-from fastapi import FastAPI, Path, Query, Response, HTTPException
+from fastapi import FastAPI, Path, Query, Response, HTTPException, Depends, status
 from app.schemas import DisplayPayload, Place, PlaceIn, SettingsUpdate
 from typing import Annotated
 from sqlmodel import Session, select
@@ -7,6 +7,9 @@ from contextlib import asynccontextmanager
 from app.db import create_db_and_tables, SessionDep
 from app.models import DisplaySettings, Place as PlaceRow
 from app.weather import geocode, get_weather
+from fastapi.security import OAuth2PasswordRequestForm
+from app.models import User
+from app.security import DUMMY_HASH, get_current_user, verify_password, create_access_token, CurrentUser
 
 
 @asynccontextmanager
@@ -30,17 +33,15 @@ def get_settings(session: Session) -> DisplaySettings:
     return session.get(DisplaySettings, 1)
 
 @app.get("/api/settings")
-def read_settings(session: SessionDep):
+def read_settings(session: SessionDep,
+                  current_user: CurrentUser):
     # TODO: return the settings row (FastAPI turns a SQLModel object into JSON for you)
     return get_settings(session=session)
 
 @app.patch("/api/settings")
-def update_settings(body: SettingsUpdate, session: SessionDep):
-    # TODO 1: get the row  (your get_settings helper)
-    # TODO 2: data = body.model_dump(exclude_unset=True)   → only fields the client sent
-    # TODO 3: row.sqlmodel_update(data)                    → copy them onto the row
-    # TODO 4: session.add(row), session.commit(), session.refresh(row)
-    # TODO 5: return row 
+def update_settings(body: SettingsUpdate, 
+                    session: SessionDep, 
+                    current_user: CurrentUser):
 
     row = get_settings(session=session)
     # Model dump to transform the Pydantic model into a dictionary, excluding unset fields and None values
@@ -57,6 +58,7 @@ def put_place(
     position: Annotated[int, Path(ge=0, le=1)],
     body: PlaceIn,
     session: SessionDep,
+    current_user: CurrentUser
 ):
     # TODO 1: find the row with this position (select ... where ... .first())
     # TODO 2: data = body.model_dump()
@@ -79,8 +81,8 @@ def put_place(
 
 
 @app.get("/api/places/search")
-async def search_places(q: Annotated[str, Query(min_length=1)]):
-    # TODO: return the result of geocode(q)   (remember: it's async → you need await)
+async def search_places(q: Annotated[str, Query(min_length=1)],
+                        current_user: CurrentUser):
     return await geocode(q)
 
 
@@ -88,16 +90,8 @@ async def search_places(q: Annotated[str, Query(min_length=1)]):
 def delete_place(
     position: Annotated[int, Path(ge=0, le=1)],
     session: SessionDep,
+    current_user: CurrentUser
 ):
-    # TODO 1: find the row with this position (same query as in put_place)
-    # TODO 2: if it's None → raise HTTPException 404
-    # TODO 3: count all places
-    #         hint: len(session.exec(select(PlaceRow)).all())
-    #         (fine here: there are at most 2 rows)
-    # TODO 4: if the count is 1 → raise HTTPException 409
-    # TODO 5: session.delete(row), session.commit()
-    # TODO 6: return nothing   (204 = no body)
-
     row = session.exec(select(PlaceRow).filter(PlaceRow.position == position)).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Place not found")
@@ -127,27 +121,31 @@ async def get_display(session: SessionDep):          # <- now async: it awaits t
     return Response(content=payload.model_dump_json(), media_type="application/json")
 
 
+@app.post("/api/auth/token")
+def login(
+    form: Annotated[OAuth2PasswordRequestForm, Depends()],   # reads username + password from the form
+    session: SessionDep,
+):
+    user = session.exec(select(User).where(User.username == form.username)).first()
+    if user is None:
+        verify_password(form.password, DUMMY_HASH)  # dummy verify to make timing attacks harder
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not verify_password(form.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return {"access_token": create_access_token(user.username), "token_type": "bearer"}
 
 
-# # TODO: GET /api/display, with response_model=DisplayPayload
-# #   - build 2 Place objects, copied from tools/fake_server.py build_payload():
-# #       AMSTERDAM  tz 3600   temp 7   hi 9 lo 3   hum 82 icon "04d" status "CLOUDY"
-# #       NEW YORK   tz -18000 temp -2  hi 1 lo -5  hum 60 icon "01d" status "SUNNY"
-# #   - return a DisplayPayload with v=1, layout=2, rotate=8, poll=15, places=[...]
-# #   - utc: the current time as an int   (hint: time.time() returns a float)
-# @app.get("/api/display", response_model=DisplayPayload)
-# def get_display():
-#     places = [
-#         Place(city="AMSTERDAM", tz=3600, temp=7, hi=9, lo=3, hum=82, icon="04d", status="CLOUDY"),
-#         Place(city="NEW YORK", tz=-18000, temp=-2, hi=1, lo=-5, hum=60, icon="01d", status="SUNNY"),
-#     ]
-#     payload = DisplayPayload(
-#         v=1,
-#         layout=2,
-#         rotate=8,
-#         poll=15,
-#         utc=int(time.time()),
-#         places=places
-#     )
-#     # content = payload.model_dump(mode="json") #turn the payload into a dict for JSON serialization
-#     return Response(content=payload.model_dump_json(), media_type="application/json")
+
+@app.get("/api/me")
+def read_me(user: CurrentUser):
+    # TODO: return only {"username": ..., "created_at": ...}
+    #       NOT the whole user — why not? (look at the columns of User)
+    return {"username": user.username, "created_at": user.created_at}  

@@ -9,15 +9,21 @@ Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-
 
 **Finish Lesson 3:**
 - [ ] "Done when" part 2 on the real board: cut the server's internet → OLED keeps showing weather
+  (skipped for now. **Known issue:** if OWM hangs instead of refusing, `fetch_weather` waits 5 s per place
+  but the Arduino only waits 3 s (`HTTP_TIMEOUT_MS`), so the stale data arrives too late.
+  Fix idea: shorter httpx timeout, e.g. 2 s, or fetch both places at once.)
 - [ ] Write 1–3 "What I learned" lines for Lesson 3 (bottom of this file)
-- [ ] Commit Lesson 3 on `backend` (`weather.py` and `test_weather.py` are still untracked)
+- [x] Commit Lesson 3 on `backend` (done in 45320d2)
 
 **Small cleanup (optional):**
 - [ ] `weather.py` logs: use `%s` + arguments instead of f-strings; "OWM down" = `warning`, not `error`
-- [ ] `weather.py`: a comment on why `_cache` has no size limit (or add one, max ~8 entries)
+- [x] `weather.py`: cache size limit added (`CACHE_MAX_SIZE`)
 - [ ] Remove leftover `# TODO` comments and `...` lines
 
-**Next: Lesson 4, admin authentication** (hashing vs encryption, Argon2, JWT).
+**Lesson 4 done 2026-12-18** (43 tests). Optional cleanup: leftover `# TODO` / `...` lines in
+`security.py`, `cli.py`, `main.py`, `test_auth.py`; login's duplicated `HTTPException` → one `bad_login`.
+
+**Now: Lesson 5, device keys.** Started 2026-12-18.
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
@@ -57,12 +63,12 @@ Concepts: calling external APIs, async/await, httpx, API keys, caching, failure 
 
 ## Lesson 4 — Admin authentication
 Concepts: hashing vs encryption, Argon2, OAuth2 password flow, JWT (header/payload/signature, exp), 401 vs 403.
-- [ ] `User` model + `create-admin` CLI
-- [ ] `security.py`: hash/verify password, create/decode JWT
-- [ ] `POST /api/auth/token`, `GET /api/me`
-- [ ] `get_current_user` dependency on every settings/places route
-- [ ] Use the "Authorize" button in `/docs`
-- [ ] Tests: no token, bad token, expired token, wrong password
+- [x] `User` model + `create-admin` CLI
+- [x] `security.py`: hash/verify password, create/decode JWT
+- [x] `POST /api/auth/token`, `GET /api/me`
+- [x] `get_current_user` dependency on every settings/places route
+- [x] Use the "Authorize" button in `/docs`
+- [x] Tests: no token, bad token, expired token, wrong password
 **Done when:** settings can't be changed without logging in, and you can explain why the server never stores your password.
 
 ## Lesson 5 — Device keys

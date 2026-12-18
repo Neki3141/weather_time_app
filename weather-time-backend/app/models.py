@@ -1,5 +1,6 @@
 # This file for creating the database tables. SQLModel is a library that combines SQLAlchemy and Pydantic, allowing you to define database models that can also be used for data validation and serialization.
 from sqlmodel import SQLModel, Field
+from datetime import datetime, timezone
 
 class DisplaySettings(SQLModel, table=True):
     """Single row (id=1): how the display looks. Spec §4."""
@@ -29,3 +30,18 @@ class Place(SQLModel, table=True):
     lon: float
     country: str  
 
+
+class User(SQLModel, table=True):
+    """An admin who can log in. Spec §4."""
+    # TODO id: primary key, same as the other tables
+    # TODO username: str — must be UNIQUE (two admins called "kien" would be a mess)
+    #      hint: Field(unique=True, index=True)   index = fast lookup at login
+    # TODO password_hash: str — NOT "password"! The name reminds every future reader.
+    # TODO created_at: datetime — filled in automatically when the row is made
+    #      hint: Field(default_factory=lambda: datetime.now(timezone.utc))
+    #      (default_factory = "call this function for each new row",
+    #       not "use one fixed value computed when the file loads")
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(unique=True, index=True)
+    password_hash: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
