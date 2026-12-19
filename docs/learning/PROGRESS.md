@@ -8,7 +8,7 @@ Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-
 `OWM_API_KEY=wrongkey` (no test touches the internet). Notes: `NOTES.md` §21–29.
 
 **Finish Lesson 3:**
-- [ ] "Done when" part 2 on the real board: cut the server's internet → OLED keeps showing weather
+- [x] "Done when" part 2 on the real board: cut the server's internet → OLED keeps showing weather (after the OWM timeout fix; owner-confirmed 2026-12-19)
   (skipped for now. **Known issue:** if OWM hangs instead of refusing, `fetch_weather` waits 5 s per place
   but the Arduino only waits 3 s (`HTTP_TIMEOUT_MS`), so the stale data arrives too late.
   Fix idea: shorter httpx timeout, e.g. 2 s, or fetch both places at once.)
@@ -42,8 +42,8 @@ Cleanup for later:
 - [x] `.dockerignore`: add `tests/`
 - [x] Least privilege on the laptop (2026-12-19): `USER app` (uid 1000) in Dockerfile — code read-only, `data/`
   writable; laptop `data/` 700, `display.db` 600. Notes §33.
-- [ ] **On the box before redeploying:** `ls -ln data` → `sudo chown -R 1000:1000 data` if owner is 0, then
-  `chmod 700 data && chmod 600 data/display.db`; `JWT_SECRET` ≥ 32 chars; then `git pull` + `up -d --build`.
+- [x] On the box (2026-12-19): `data/` chowned to 1000 + 700/600, `JWT_SECRET` ≥ 32, redeployed `a99205e`;
+  `whoami` in the box's container → `app`.
 - [x] Port leftovers 8080 → 8000: `secrets.example.h`, `CLAUDE.md`, `tools/fake_server.py` default, backend `README.md`
 - [x] `weather.py` logs: `%s` args instead of f-strings; OWM request failures = `warning`
 - [x] Login: one `bad_login` exception instead of two copies
