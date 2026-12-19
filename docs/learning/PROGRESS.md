@@ -23,7 +23,11 @@ Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-
 **Lesson 4 done 2026-12-18** (43 tests). Optional cleanup: leftover `# TODO` / `...` lines in
 `security.py`, `cli.py`, `main.py`, `test_auth.py`; login's duplicated `HTTPException` → one `bad_login`.
 
-**Now: Lesson 5, device keys.** Started 2026-12-18. Step 1 done (Device table + /api/devices; fixed missing `revoked` column by hand with ALTER TABLE — create_all never alters tables; Alembic offered for Lesson 7). Steps 1–4 done. Left: fix key logging, curl-without-key check on the running server, then commit.
+**Lesson 5 done 2026-12-19** (55 tests). Smoke test on the running server: no key → 401, wrong key → 401, real key → 200; Arduino works with `DEVICE_AUTH_REQUIRED=true`. Optional cleanup: leftover `# TODO` labels in `require_device` + its tests, half-true comment above `require_device`. Spec §5 still doesn't mention that `/api/display` also accepts an admin JWT.
+
+**Lesson 6 done 2026-12-19** (57 tests). Checked in headless Chromium at phone width; not yet tried on the real phone + OLED.
+
+**Now: Lesson 7, deploy to CasaOS.**
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
@@ -75,15 +79,21 @@ Concepts: hashing vs encryption, Argon2, OAuth2 password flow, JWT (header/paylo
 Concepts: API keys, storing secrets as hashes, revocation, headers.
 - [x] `Device` model; `POST/GET/DELETE /api/devices`
 - [x] `require_device` dependency on `/api/display` (+ `DEVICE_AUTH_REQUIRED` switch) — also accepts an admin JWT (owner's choice; spec §5 not updated yet)
-  - [ ] **Before commit:** `security.py` ~line 154 logs the plain key — remove `{key}`, use `%s` (hard rule)
-  - [ ] Migration mode returns before `last_seen_at` update — write the failing test first, then fix
+  - [x] **Before commit:** `security.py` ~line 154 logs the plain key — removed; test `test_wrong_key_is_not_logged` (caplog)
+  - [x] Migration mode returns before `last_seen_at` update — fixed (identify → decide → record); test `test_migration_mode_still_records_last_seen` (55 tests)
 - [x] Add the `X-Device-Key` header to the firmware (works on the board with `DEVICE_AUTH_REQUIRED=true`, 2026-12-19)
 - [x] Tests: missing, wrong, revoked key (+ admin JWT, bad token, migration mode — 53 tests)
-**Done when:** `curl /api/display` without a key gets 401, and the Arduino still works.
+**Done when:** `curl /api/display` without a key gets 401, and the Arduino still works. ✅ 2026-12-19
 
 ## Lesson 6 — Tiny admin page (optional)
 Concepts: serving static files, fetch() with a Bearer token, CORS (and why you don't need it here).
-- [ ] One `static/index.html`: login, pick cities, toggle layout
+- [x] One `static/index.html`: login, pick cities, toggle layout
+  - [x] Step 1: `GET /` serves `app/static/index.html` (FileResponse + `Path(__file__)`), page calls `/health`
+  - [x] Step 2: login form → `POST /api/auth/token` (form body) → token in `sessionStorage` → `/api/me`
+  - [x] Step 3: show + switch layout (`GET/PATCH /api/settings`)
+  - [x] Step 4: search + set cities (`/api/places/search`, `PUT/DELETE /api/places/{n}`)
+  - Steps 3–4 written by Claude on request (2026-12-19) to move on to Lesson 7: `api()` helper, JSON vs form bodies, textContent vs innerHTML. Server: `GET /api/settings` now also returns `places` (spec §5; test `test_settings_lists_places_in_order`, 57 tests).
+  - A real frontend (`frontend/`, own spec) comes later.
 **Done when:** you can change the display from your phone on the LAN.
 
 ## Lesson 7 — Deploy to CasaOS

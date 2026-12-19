@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 
 import jwt
 import pytest
@@ -196,3 +197,29 @@ def test_migration_mode_lets_old_firmware_in(anon_client, monkeypatch):
     monkeypatch.setattr(settings, "device_auth_required", False)
     r = anon_client.get("/api/display")      # old firmware: no header at all
     assert r.status_code != 401
+
+
+def test_wrong_key_is_not_logged(anon_client, caplog):
+
+    secret = "super-secret-wrong-key-123"
+
+    with caplog.at_level(logging.WARNING):
+        response = anon_client.get("/api/display", headers={"X-Device-Key": secret})
+    assert response.status_code == 401
+    assert secret not in caplog.text
+    assert any(record.levelname == "WARNING" for record in caplog.records)
+
+def test_migration_mode_still_records_last_seen(anon_client, session, device_key, monkeypatch):
+    # TODO 1: turn migration mode ON (device_auth_required = False)
+    #         (the autouse fixture turned it on; monkeypatch it back off here)
+    monkeypatch.setattr(settings, "device_auth_required", False)
+    # TODO 2: get the Device row from the DB
+    #         hint: same select(...).where(...) as the test above, or just .first()
+    device = session.exec(select(Device).where(Device.key_hash == hash_device_key(device_key))).first()
+    assert device.last_seen_at is None
+
+    # TODO 3: call /api/display WITH the valid key in X-Device-Key
+    anon_client.get("/api/display", headers={"X-Device-Key": device_key})
+    # TODO 4: session.refresh(device), then assert last_seen_at is not None
+    session.refresh(device)
+    assert device.last_seen_at is not None  

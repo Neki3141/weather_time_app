@@ -126,57 +126,49 @@ def hash_device_key(key: str) -> str:
 device_key_header = APIKeyHeader(name="X-Device-Key", auto_error=False)
 optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
 
+# This can return none because this is just a check function. Exceptions a raised to block instead of return false. 
+# This is used to check if the device is valid or not. If it is valid, it returns the device object. 
+# If it is not valid, it raises an HTTPException with a 401 status code.
 def require_device(
     key: Annotated[str | None, Depends(device_key_header)],
     token: Annotated[str | None, Depends(optional_oauth2_scheme)],
     session: SessionDep,
 ) -> Device | None:
     """X-Device-Key -> the Device row. 401 if invalid (when auth is required)."""
-    # TODO 1: if key is None → device = None
-    #         else → look up the Device whose key_hash == hash_device_key(key)
-    #         (same select(...).where(...).first() as the user lookup above)
-
-    # TODO 2: if device is None OR device.revoked:
-    #             if not settings.device_auth_required → return None   (migration mode: let it through)
-    #             else → raise 401, detail="Invalid device key"
-
-    # TODO 3: device.last_seen_at = now (UTC); add + commit
-    #         (so GET /api/devices shows when your clock last called)
-
-    # TODO 4: return device
+    # A logged-in user doesn't need a device key
     if token is not None:
-            username = decode_access_token(token)
-            if username is not None:
-                    user = session.exec(select(User).where(User.username == username)).first()
-                    if user is not None:
-                        return None  # If a valid token is present and the user exists
-    
-    if key is None:
-        device = None
-    else:
+        username = decode_access_token(token)
+        if username is not None:
+            user = session.exec(select(User).where(User.username == username)).first()
+            if user is not None:
+                return None
+
+    # TODO 1: look up the device
+    device = None
+    if key is not None:
         device = session.exec(select(Device).where(Device.key_hash == hash_device_key(key))).first()
 
-    if not settings.device_auth_required:
-        return None
+    # TODO 2: reject missing/unknown/revoked keys, unless we're in migration mode
+    if device is None or device.revoked:
+        if not settings.device_auth_required:
+            return None  # migration mode: let it through
 
-    if device is None:
-        logger.warning("Unknown device attempted to access the API with key: %s", key)
+        if device is None:
+            logger.warning("Unknown device attempted to access the API")
+        else:
+            logger.warning("Revoked device %s attempted to access the API", device.name)
+
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid device key"
-        )
-    
-    if device.revoked:
-        logger.warning(f"Revoked device {device.name} attempted to access the API.")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid device key"
+            detail="Invalid device key",
         )
 
-
+    # TODO 3: record when this device last called in
     device.last_seen_at = datetime.now(timezone.utc)
     session.add(device)
     session.commit()
+
+    # TODO 4
     return device
 
 # Short form, like SessionDep for CurrentUser.  CurrentDevice is "Device, but with Depends(require_device) automatically applied" like function parameters.

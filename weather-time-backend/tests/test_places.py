@@ -47,3 +47,13 @@ def test_display_no_places_503(client):
     r = client.get("/api/display")
     assert r.status_code == 503
     ...
+
+def test_settings_lists_places_in_order(client):
+    # Spec §5: GET /api/settings = layout/rotate/poll + places (the admin page needs both)
+    client.put("/api/places/1", json=NY)
+    client.put("/api/places/0", json=AMS)
+    r = client.get("/api/settings")
+    assert r.status_code == 200
+    assert [p["position"] for p in r.json()["places"]] == [0, 1]
+    assert r.json()["places"][0]["label"] == "AMSTERDAM"
+    assert r.json()["layout"] == 2          # the old fields are still there

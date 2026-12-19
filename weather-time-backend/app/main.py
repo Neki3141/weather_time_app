@@ -1,5 +1,7 @@
 import time
 from fastapi import FastAPI, Path, Query, Response, HTTPException, Depends, status
+from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.responses import FileResponse
 from app.schemas import DisplayPayload, Place, PlaceIn, SettingsUpdate, DeviceIn, DeviceOut, DeviceCreated 
 from typing import Annotated
 from sqlmodel import Session, select
@@ -7,10 +9,11 @@ from contextlib import asynccontextmanager
 from app.db import create_db_and_tables, SessionDep
 from app.models import DisplaySettings, Place as PlaceRow, Device
 from app.weather import geocode, get_weather
-from fastapi.security import OAuth2PasswordRequestForm
 from app.models import User
 from app.security import DUMMY_HASH, get_current_user, verify_password, create_access_token, CurrentUser, generate_device_key, hash_device_key, CurrentDevice
+from pathlib import Path as FilePath      # ⚠ you already import fastapi's Path — why does this need a new name?
 
+STATIC_DIR = FilePath(__file__).parent / "static"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -20,9 +23,10 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-@app.get("/")
-def read_root():
-    return {"Hello": "world"}
+@app.get("/", include_in_schema=False)   # include_in_schema=False → it doesn't clutter /docs
+def admin_page():
+    # TODO: return a FileResponse for STATIC_DIR / "index.html"
+    return FileResponse(STATIC_DIR / "index.html")
 
 @app.get("/health")
 def read_health():
@@ -35,8 +39,9 @@ def get_settings(session: Session) -> DisplaySettings:
 @app.get("/api/settings")
 def read_settings(session: SessionDep,
                   current_user: CurrentUser):
-    # TODO: return the settings row (FastAPI turns a SQLModel object into JSON for you)
-    return get_settings(session=session)
+    # Spec §5: the settings row + the configured places, so the admin page needs one call
+    rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
+    return {**get_settings(session=session).model_dump(), "places": rows}
 
 @app.patch("/api/settings")
 def update_settings(body: SettingsUpdate, 

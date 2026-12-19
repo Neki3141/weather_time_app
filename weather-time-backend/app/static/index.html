@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weather Clock</title>
+  <style>
+    /* Just enough to be usable on a phone. Real design comes with the frontend project. */
+    body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
+    input, button { font: inherit; padding: 0.35rem 0.6rem; }
+    input[type="number"] { width: 5rem; }
+    section { border-top: 1px solid #ccc; margin-top: 1.5rem; }
+    fieldset { border: none; padding: 0; margin: 0 0 0.5rem; }
+    form p, li { margin: 0.4rem 0; }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Weather Clock</h1>
+  <p class="muted">Server: <span id="health">checking…</span></p>
+
+  <!-- Shown when logged out -->
+  <form id="login" hidden>
+    <p><input name="username" placeholder="username" autocomplete="username" required></p>
+    <p><input name="password" type="password" placeholder="password" autocomplete="current-password" required></p>
+    <button>Log in</button>
+  </form>
+  <p id="who"></p>
+
+  <!-- Shown when logged in -->
+  <div id="app" hidden>
+    <p>Logged in as <b id="username"></b> <button id="logout" type="button">Log out</button></p>
+
+    <section>
+      <h2>Display</h2>
+      <form id="settings">
+        <fieldset>
+          <label><input type="radio" name="layout" value="1"> 1 place</label>
+          <label><input type="radio" name="layout" value="2"> 2 places</label>
+        </fieldset>
+        <p><label>Rotate every <input type="number" name="rotate" min="2" max="60" required> s</label></p>
+        <p><label>Poll every <input type="number" name="poll" min="5" max="300" required> s</label></p>
+        <button>Save</button> <span id="settings-msg"></span>
+      </form>
+    </section>
+
+    <section>
+      <h2>Places</h2>
+      <ol id="places"></ol>
+      <form id="search">
+        <p><input name="q" placeholder="Search a city, e.g. hanoi" required></p>
+        <p><input name="label" maxlength="16" placeholder="Label on the display (optional)"></p>
+        <button>Search</button>
+      </form>
+      <ul id="results"></ul>
+      <p id="places-msg"></p>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let token = sessionStorage.getItem("token");   // maybe we're already logged in (same tab)
+    let lastQuery = "";                            // what was typed for the last search (PlaceIn.query)
+
+    function say(id, text) { $(id).textContent = text; }
+
+    // ---------- health (no login needed) ----------
+    async function checkHealth() {
+      try {
+        const response = await fetch("/health");
+        const data = await response.json();
+        say("health", response.ok && data.ok ? "OK" : "down");
+      } catch {
+        say("health", "down");                     // server off / no network: fetch itself throws
+      }
+    }
+
+    // ---------- one door for every protected API call ----------
+    async function api(path, options = {}) {
+      const headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` };
+      const response = await fetch(path, { ...options, headers });
+
+      if (response.status === 401) {               // token missing/expired → back to the login form
+        logout("Session expired, please log in again");
+        throw new Error("Not logged in");
+      }
+      if (!response.ok) {                          // 404, 409, 422, 502 … → use FastAPI's "detail"
+        let message = `Error ${response.status}`;
+        try {
+          const body = await response.json();
+          if (typeof body.detail === "string") message = body.detail;                       // HTTPException
+          else if (Array.isArray(body.detail)) message = body.detail.map((d) => d.msg).join("; "); // 422
+        } catch { /* body wasn't JSON — keep "Error 500" */ }
+        throw new Error(message);
+      }
+      return response.status === 204 ? null : response.json();   // 204 (DELETE) has no body
+    }
+
+    function sendJson(method, path, data) {
+      return api(path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+    }
+
+    // ---------- login / logout ----------
+    function showLoggedOut(message = "") {
+      $("app").hidden = true;
+      $("login").hidden = false;
+      say("who", message);
+    }
+
+    function logout(message = "") {
+      token = null;
+      sessionStorage.removeItem("token");
+      showLoggedOut(message);
+    }
+
+    async function login(event) {
+      event.preventDefault();                      // no old-style form submit (page reload)
+      const form = event.target;
+      let response;
+      try {
+        response = await fetch("/api/auth/token", {
+          method: "POST",
+          // OAuth2 password flow wants a FORM body, not JSON
+          body: new URLSearchParams({ username: form.username.value, password: form.password.value }),
+        });
+      } catch {
+        say("who", "Server not reachable");
+        return;
+      }
+      form.password.value = "";                    // don't leave the password sitting in the page
+      if (!response.ok) {
+        say("who", "Wrong username or password");
+        return;
+      }
+      token = (await response.json()).access_token;
+      sessionStorage.setItem("token", token);
+      start();
+    }
+
+    // Page load and after login: who am I? then load everything.
+    async function start() {
+      if (!token) return showLoggedOut();
+      try {
+        const me = await api("/api/me");
+        say("username", me.username);
+        $("login").hidden = true;
+        $("app").hidden = false;
+        say("who", "");
+        await loadSettings();
+      } catch (e) {
+        if (token) say("who", e.message);          // a 401 already showed the login form
+      }
+    }
+
+    // ---------- display settings ----------
+    async function loadSettings() {
+      const s = await api("/api/settings");
+      const f = $("settings").elements;
+      f.layout.value = String(s.layout);           // ticks the radio whose value is "1" or "2"
+      f.rotate.value = s.rotate;
+      f.poll.value = s.poll;
+      renderPlaces(s.places);
+    }
+
+    async function saveSettings(event) {
+      event.preventDefault();
+      const f = event.target.elements;
+      say("settings-msg", "Saving…");
+      try {
+        await sendJson("PATCH", "/api/settings", {
+          layout: Number(f.layout.value),          // input values are strings; Literal[1, 2] rejects "2"
+          rotate: Number(f.rotate.value),
+          poll: Number(f.poll.value),
+        });
+        say("settings-msg", "Saved ✓");
+      } catch (e) {
+        say("settings-msg", e.message);
+      }
+    }
+
+    // ---------- places ----------
+    function button(text, onClick) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = text;
+      b.addEventListener("click", onClick);
+      return b;
+    }
+
+    function renderPlaces(places) {
+      const list = $("places");
+      list.replaceChildren();                      // clear
+      for (const position of [0, 1]) {
+        const p = places.find((x) => x.position === position);
+        const li = document.createElement("li");
+        // append() with a string adds TEXT, never HTML → a city name can't inject a <script>
+        li.append(p ? `${p.label} (${p.country}) ` : "empty");
+        if (p) li.append(button("Remove", () => removePlace(position)));
+        list.append(li);
+      }
+    }
+
+    async function refreshPlaces() {
+      const s = await api("/api/settings");
+      renderPlaces(s.places);                      // only the list: don't overwrite unsaved settings edits
+    }
+
+    async function search(event) {
+      event.preventDefault();
+      const q = event.target.elements.q.value.trim();
+      const results = $("results");
+      results.replaceChildren();
+      say("places-msg", "Searching…");
+      try {
+        // URLSearchParams escapes spaces etc.: "ho chi minh" → q=ho+chi+minh
+        const found = await api("/api/places/search?" + new URLSearchParams({ q }));
+        lastQuery = q;
+        say("places-msg", found.length ? "" : "No city found");
+        for (const c of found) {
+          const li = document.createElement("li");
+          li.append(`${c.name}, ${c.country} (${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}) `);
+          li.append(button("→ Place 1", () => setPlace(0, c)), " ", button("→ Place 2", () => setPlace(1, c)));
+          results.append(li);
+        }
+      } catch (e) {
+        say("places-msg", e.message);
+      }
+    }
+
+    async function setPlace(position, city) {
+      const label = ($("search").elements.label.value.trim() || city.name).slice(0, 16);
+      try {
+        await sendJson("PUT", `/api/places/${position}`, {
+          label, query: lastQuery, lat: city.lat, lon: city.lon, country: city.country,
+        });
+        $("results").replaceChildren();
+        $("search").reset();
+        say("places-msg", `Place ${position + 1} is now ${label.toUpperCase()} ✓`);
+        await refreshPlaces();
+      } catch (e) {
+        say("places-msg", e.message);
+      }
+    }
+
+    async function removePlace(position) {
+      try {
+        await api(`/api/places/${position}`, { method: "DELETE" });
+        say("places-msg", `Place ${position + 1} removed`);
+        await refreshPlaces();
+      } catch (e) {
+        say("places-msg", e.message);              // e.g. 409 "Cannot delete the last place"
+      }
+    }
+
+    // ---------- wire it up ----------
+    $("login").addEventListener("submit", login);
+    $("logout").addEventListener("click", () => logout());
+    $("settings").addEventListener("submit", saveSettings);
+    $("search").addEventListener("submit", search);
+    checkHealth();
+    start();
+  </script>
+</body>
+</html>
