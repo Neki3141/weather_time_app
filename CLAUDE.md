@@ -42,7 +42,7 @@ Before building for the board, copy `include/secrets.example.h` to `include/secr
 From the repo root:
 
 ```bash
-python3 tools/fake_server.py --layout 2 --places 2   # stand-in for the CasaOS app on :8080
+python3 tools/fake_server.py --layout 2 --places 2   # stand-in for the CasaOS app on :8000
 python3 tools/fake_server.py --city1 "VERY LONG CITY NAME" --temp1 -12
 tools/preview/run.sh                                 # render real layouts to tools/preview/out/*.png (needs `pio run` once)
 python3 tools/gen_icons.py [--preview]               # regenerate src/display/IconData.h
@@ -107,7 +107,7 @@ the current lesson unless they ask.
 ```bash
 cd weather-time-backend
 uv sync                                  # install deps
-uv run fastapi dev app/main.py --port 8080   # dev server with reload; docs at /docs
+uv run fastapi dev app/main.py --port 8000   # dev server with reload; docs at /docs
 uv run pytest -q                         # tests
 uv run python -m app.cli create-admin    # create first admin user (lesson 4+)
 python3 ../tools/fake_server.py          # reference fake server (no deps)

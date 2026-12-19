@@ -3,10 +3,17 @@
 pytest loads this file automatically; any test can ask for ``session`` or ``client`` by
 naming it as a parameter. No test touches ``data/display.db`` or the internet.
 """
-import pytest
-from fastapi.testclient import TestClient
-from sqlmodel import SQLModel, Session, create_engine
-from sqlmodel.pool import StaticPool
+import os
+
+# Fake secrets, set BEFORE anything imports app.config (Settings() runs at import time).
+# Assigned, not setdefault(): tests must never pick up the real keys from the shell or .env.
+os.environ["OWM_API_KEY"] = "test-owm-key"
+os.environ["JWT_SECRET"] = "test-jwt-secret-" + "x" * 32
+
+import pytest  # noqa: E402  (imports below must come after the env vars above)
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlmodel import SQLModel, Session, create_engine  # noqa: E402
+from sqlmodel.pool import StaticPool  # noqa: E402
 
 #database models
 from app.main import app

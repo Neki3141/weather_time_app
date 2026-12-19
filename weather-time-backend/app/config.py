@@ -5,6 +5,7 @@ Secrets (``OWM_API_KEY``, ``JWT_SECRET``) live only in ``.env``, which is git-ig
 ``.env.example`` lists every variable with placeholder values.
 """
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
 
 
 class Settings(BaseSettings):
@@ -22,22 +23,31 @@ class Settings(BaseSettings):
         device_auth_required: True: GET /api/display needs a valid ``X-Device-Key``
             (or an admin JWT). False: migration mode, unknown callers are let in too.
         jwt_expire_minutes: Lifetime of a login token, in minutes. Default 60.
-        owm_api_key: OpenWeatherMap API key. Secret.
+        owm_api_key: OpenWeatherMap API key. Secret. Required, not empty.
         jwt_secret: Key that signs login tokens (HS256). Secret; anyone who knows it can
-            forge an admin token. Must not be empty (PyJWT refuses an empty key).
+            forge an admin token. Required, at least 32 characters.
+
+    Raises:
+        pydantic.ValidationError: When ``OWM_API_KEY`` or ``JWT_SECRET`` is missing,
+            empty, or too short. The server then refuses to start ("fail fast") instead
+            of starting healthy and failing on every request.
 
     Note:
         ``extra="ignore"`` means unknown keys in ``.env`` don't crash the server.
+        Tests don't need a ``.env``: ``tests/conftest.py`` sets fake secrets first.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # hide_input_in_errors: a ValidationError must not print the (secret) value into the log.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     database_url: str = "sqlite:///./data/display.db"
     weather_cache_seconds: int = 600
     device_auth_required: bool = True
     jwt_expire_minutes: int = 60
-    owm_api_key: str = ""
-    jwt_secret: str = ""
+    # No default = required: if missing, Settings() raises at startup (fail fast).
+    # min_length also rejects an empty value like "JWT_SECRET=" in .env.
+    owm_api_key: str = Field(min_length=1)
+    jwt_secret: str = Field(min_length=32)  # 32+ chars; also rejects the .env.example placeholder
 
 
 # This is a singleton pattern: there is only one Settings instance in the whole app.

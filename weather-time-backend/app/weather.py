@@ -56,10 +56,10 @@ async def geocode(q: str) -> list[dict]:
         try:
             r = await client.get(GEO_URL, params=params)
         except httpx.HTTPError:
-            logger.error(f"geocode: OWM request failed for query={q}")
+            logger.warning("geocode: OWM request failed for query=%s", q)
             raise HTTPException(status_code=502, detail="geocoding failed")
         if r.status_code != 200:
-            logger.error(f"geocode: OWM returned {r.status_code} for query={q}")
+            logger.warning("geocode: OWM returned %s for query=%s", r.status_code, q)
             raise HTTPException(status_code=502, detail="geocoding failed")
     data = r.json()
     return [{"name": item["name"],
@@ -158,10 +158,10 @@ async def fetch_weather(lat: float, lon: float) -> dict:
         try:
             r = await client.get(WEATHER_URL, params=params)
         except httpx.HTTPError:
-            logger.error(f"fetch_weather: OWM request failed for lat={lat}, lon={lon}")
+            logger.warning("fetch_weather: OWM request failed for lat=%s, lon=%s", lat, lon)
             raise HTTPException(status_code=502, detail="weather fetch failed")
         if r.status_code != 200:
-            logger.error(f"fetch_weather: OWM returned {r.status_code} for lat={lat}, lon={lon}")
+            logger.warning("fetch_weather: OWM returned %s for lat=%s, lon=%s", r.status_code, lat, lon)
             raise HTTPException(status_code=502, detail="weather fetch failed")
     return to_contract(r.json())
 

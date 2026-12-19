@@ -16,9 +16,9 @@ Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-
 - [x] Commit Lesson 3 on `backend` (done in 45320d2)
 
 **Small cleanup (optional):**
-- [ ] `weather.py` logs: use `%s` + arguments instead of f-strings; "OWM down" = `warning`, not `error`
+- [x] `weather.py` logs: use `%s` + arguments instead of f-strings; "OWM down" = `warning`, not `error`
 - [x] `weather.py`: cache size limit added (`CACHE_MAX_SIZE`)
-- [ ] Remove leftover `# TODO` comments and `...` lines
+- [x] Remove leftover `# TODO` comments and `...` lines
 
 **Lesson 4 done 2026-12-18** (43 tests). Optional cleanup: leftover `# TODO` / `...` lines in
 `security.py`, `cli.py`, `main.py`, `test_auth.py`; login's duplicated `HTTPException` → one `bad_login`.
@@ -36,13 +36,17 @@ Docker notes: `NOTES.md` §33. Docker files not committed yet on `docker_build`.
 **Next:** the real frontend (`frontend/`), starting with a design session + its own spec.
 
 Cleanup for later:
-- [ ] **Fail fast on missing secrets:** `owm_api_key` / `jwt_secret` in `config.py` have `""` defaults, so the
-  container starts "healthy" without `--env-file` (tested: `/health` 200, display 401). Make them required
-  (no default), but first decide how tests get values on a fresh clone without `.env`.
+- [x] **Fail fast on missing secrets** (2026-12-19, written by Claude on request): `owm_api_key` / `jwt_secret` required
+  (`min_length` 1 / 32), `hide_input_in_errors=True`; conftest sets fake secrets; `tests/test_config.py` (63 tests,
+  also pass with secrets blanked). ⚠ Box's `.env` needs `JWT_SECRET` ≥ 32 chars before redeploying.
 - [x] `.dockerignore`: add `tests/`
 - [ ] Least privilege: run the container as a non-root user (`USER` in Dockerfile; mind `data/` volume ownership).
   Lock down the DB on the host: `data/` 700, `display.db` 600 (now `-rw-r--r--`, readable by every host user).
-- [ ] Port leftovers still saying 8080: `secrets.example.h`, `CLAUDE.md` dev command, `tools/fake_server.py` default
+- [x] Port leftovers 8080 → 8000: `secrets.example.h`, `CLAUDE.md`, `tools/fake_server.py` default, backend `README.md`
+- [x] `weather.py` logs: `%s` args instead of f-strings; OWM request failures = `warning`
+- [x] Login: one `bad_login` exception instead of two copies
+- [ ] **OWM timeout (real bug, from Lesson 3):** httpx waits 5 s per place, Arduino only 3 s (`HTTP_TIMEOUT_MS`)
+  → a hanging OWM gives NO DATA instead of stale weather. Fix idea: shorter timeout or fetch places in parallel.
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.

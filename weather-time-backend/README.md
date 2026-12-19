@@ -41,11 +41,11 @@ In `.env`, set at least:
 ## Run
 
 ```bash
-uv run fastapi dev app/main.py --host 0.0.0.0 --port 8080
+uv run fastapi dev app/main.py --host 0.0.0.0 --port 8000
 ```
 
-- Admin page: `http://<this-computer's-LAN-IP>:8080/` (works on your phone, same WiFi)
-- API docs: `http://localhost:8080/docs` ("Authorize" button = log in)
+- Admin page: `http://<this-computer's-LAN-IP>:8000/` (works on your phone, same WiFi)
+- API docs: `http://localhost:8000/docs` ("Authorize" button = log in)
 - `--host 0.0.0.0` makes the server reachable from the Arduino and your phone; without
   it, only this computer can connect.
 
@@ -55,9 +55,9 @@ uv run fastapi dev app/main.py --host 0.0.0.0 --port 8080
 2. Create a device key. Only via `/docs` or curl for now:
 
    ```bash
-   TOKEN=$(curl -s -X POST localhost:8080/api/auth/token \
+   TOKEN=$(curl -s -X POST localhost:8000/api/auth/token \
              -d username=YOUR_ADMIN -d password=YOUR_PASSWORD | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
-   curl -s -X POST localhost:8080/api/devices \
+   curl -s -X POST localhost:8000/api/devices \
         -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
         -d '{"name": "desk-clock"}'
    ```
@@ -65,7 +65,7 @@ uv run fastapi dev app/main.py --host 0.0.0.0 --port 8080
    The response contains `"key"`. It is shown **only once**; the server keeps just its
    SHA-256 hash. Lost it? Revoke the device and create a new one.
 3. In `firmware_arduino/include/secrets.h` set `SERVER_HOST` (this computer's LAN IP),
-   `SERVER_PORT` (8080) and `DEVICE_KEY`, then flash the board.
+   `SERVER_PORT` (8000) and `DEVICE_KEY`, then flash the board.
 4. Check: `GET /api/devices` shows a fresh `last_seen_at` for "desk-clock".
 
 ## Configuration (`.env`)
@@ -146,7 +146,7 @@ header (hover in VS Code).
 - **`/api/display` gives 503** — no place configured yet, or OpenWeatherMap is down and
   nothing is cached (check `OWM_API_KEY`).
 - **Phone/Arduino can't connect** — started without `--host 0.0.0.0`, wrong IP, or a
-  firewall blocking port 8080.
+  firewall blocking port 8000.
 - **Login always fails with 500** — `JWT_SECRET` is empty in `.env`.
 
 ## Deploy

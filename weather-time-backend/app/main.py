@@ -272,20 +272,18 @@ def login(
     failures take the same time and the response time doesn't reveal which usernames
     exist (timing attack).
     """
+    # One error for both failures, so the reply never reveals whether the username exists.
+    bad_login = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Incorrect username or password",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
     user = session.exec(select(User).where(User.username == form.username)).first()
     if user is None:
         verify_password(form.password, DUMMY_HASH)  # dummy verify to make timing attacks harder
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise bad_login
     if not verify_password(form.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise bad_login
     return {"access_token": create_access_token(user.username), "token_type": "bearer"}
 
 
