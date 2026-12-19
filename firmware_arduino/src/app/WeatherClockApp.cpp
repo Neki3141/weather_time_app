@@ -11,7 +11,7 @@ char g_body[BODY_MAX]; // HTTP body buffer; kept out of the stack
 WeatherClockApp::WeatherClockApp()
     : u8g2_(U8G2_R0, OLED_CLK, OLED_MOSI, OLED_CS, OLED_DC, OLED_RST),
       renderer_(u8g2_),
-      server_(WIFI_SSID, WIFI_PASS, SERVER_HOST, SERVER_PORT) {}
+      server_(WIFI_SSID, WIFI_PASS, SERVER_HOST, SERVER_PORT, DEVICE_KEY) {}
 
 void WeatherClockApp::begin() {
     Serial.begin(9600);

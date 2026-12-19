@@ -22,8 +22,9 @@ public:
      * @param pass WiFi password; the string must outlive the client.
      * @param host Server IP or host name; the string must outlive the client.
      * @param port Server TCP port.
+     * @param deviceKey Device key; the string must outlive the client.
      */
-    ServerClient(const char* ssid, const char* pass, const char* host, uint16_t port);
+    ServerClient(const char* ssid, const char* pass, const char* host, uint16_t port, const char* deviceKey);
 
     /**
      * @brief Checks the WiFi module, logs a network scan to serial and starts the first join.
@@ -66,6 +67,7 @@ private:
     const char* ssid_;              /**< WiFi network name, not owned. */
     const char* pass_;              /**< WiFi password, not owned. */
     const char* host_;              /**< Server host, not owned. */
+    const char* deviceKey_;         /**< Device key, not owned. */
     uint16_t port_;                 /**< Server TCP port. */
     uint32_t lastWifiAttempt_ = 0;  /**< millis() of the last WiFi.begin() call. */
     bool hadSuccess_ = false;       /**< True after the first fetch() that returned a body. */

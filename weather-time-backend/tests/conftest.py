@@ -6,14 +6,14 @@ from sqlmodel.pool import StaticPool
 #database models
 from app.main import app
 from app.db import get_session
-from app.models import DisplaySettings
+from app.models import DisplaySettings, Device
 
 # cache module
 from app.weather import _cache
 
 # Auth models
 from app.models import User
-from app.security import get_current_user
+from app.security import get_current_user, require_device
 
 
 @pytest.fixture
@@ -55,5 +55,12 @@ def client(session):
     # This line registers the override for get_current_user, so that it returns a dummy user for testing purposes. 
     # This allows tests to bypass authentication and focus on testing other functionality.
     app.dependency_overrides[get_current_user] = get_current_user_override
+
+    def require_device_override():
+        # This override is used to bypass the device authentication check during testing.
+        # It returns a dummy device object, allowing tests to proceed without requiring a valid device key.
+        return Device(name="testdevice", key_hash="dummyhash", revoked=False)
+    app.dependency_overrides[require_device] = require_device_override
+
     yield TestClient(app)
     app.dependency_overrides.clear()

@@ -1,5 +1,6 @@
 from typing import Literal
 from pydantic import BaseModel, Field
+from datetime import datetime   
 
 # This is like create struct in C
 class Place(BaseModel):
@@ -45,3 +46,24 @@ class PlaceIn(BaseModel):
     lat: float = Field(..., ge=-90, le=90)
     lon: float = Field(..., ge=-180, le=180)
     country: str = Field(..., min_length=2, max_length=2)
+
+
+class DeviceIn(BaseModel):
+    # TODO name: str, 1–32 chars   hint: Field(min_length=1, max_length=32)
+    name: str = Field(..., min_length=1, max_length=32)
+    ...
+
+class DeviceOut(BaseModel):
+    # TODO id: int, name: str, created_at: datetime,
+    #      last_seen_at: datetime | None, revoked: bool
+    #      (NO key_hash!)
+    id: int
+    name: str
+    created_at: datetime
+    last_seen_at: datetime | None
+    revoked: bool
+    ...
+
+class DeviceCreated(DeviceOut):    # ← inherits every field of DeviceOut
+    # TODO key: str
+    key: str

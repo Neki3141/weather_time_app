@@ -45,3 +45,22 @@ class User(SQLModel, table=True):
     username: str = Field(unique=True, index=True)
     password_hash: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class Device(SQLModel, table=True):
+    """A display allowed to read /api/display. Spec §4."""
+    # TODO id: primary key, like the other tables
+    # TODO name: str            -- e.g. "desk-clock", so you know which one to revoke
+    # TODO key_hash: str        -- SHA-256 hex of the key. UNIQUE + indexed
+    #      (why indexed? every poll, every 15 s, looks a device up by this column)
+    # TODO created_at: datetime -- same default_factory trick as User
+    # TODO last_seen_at: datetime | None -- None until the device first calls us
+    #      hint: Field(default=None)
+    # TODO revoked: bool        -- default False
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    key_hash: str = Field(unique=True, index=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    last_seen_at: datetime | None = Field(default=None)
+    revoked: bool = Field(default=False)

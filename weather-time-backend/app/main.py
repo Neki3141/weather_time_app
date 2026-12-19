@@ -1,15 +1,15 @@
 import time
 from fastapi import FastAPI, Path, Query, Response, HTTPException, Depends, status
-from app.schemas import DisplayPayload, Place, PlaceIn, SettingsUpdate
+from app.schemas import DisplayPayload, Place, PlaceIn, SettingsUpdate, DeviceIn, DeviceOut, DeviceCreated 
 from typing import Annotated
 from sqlmodel import Session, select
 from contextlib import asynccontextmanager
 from app.db import create_db_and_tables, SessionDep
-from app.models import DisplaySettings, Place as PlaceRow
+from app.models import DisplaySettings, Place as PlaceRow, Device
 from app.weather import geocode, get_weather
 from fastapi.security import OAuth2PasswordRequestForm
 from app.models import User
-from app.security import DUMMY_HASH, get_current_user, verify_password, create_access_token, CurrentUser
+from app.security import DUMMY_HASH, get_current_user, verify_password, create_access_token, CurrentUser, generate_device_key, hash_device_key, CurrentDevice
 
 
 @asynccontextmanager
@@ -103,7 +103,7 @@ def delete_place(
 
 
 @app.get("/api/display", response_model=DisplayPayload)
-async def get_display(session: SessionDep):          # <- now async: it awaits the network
+async def get_display(session: SessionDep, current_device: CurrentDevice):          # <- now async: it awaits the network
 
     settings = get_settings(session=session)
     rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
@@ -142,10 +142,49 @@ def login(
         )
     return {"access_token": create_access_token(user.username), "token_type": "bearer"}
 
-
-
 @app.get("/api/me")
 def read_me(user: CurrentUser):
     # TODO: return only {"username": ..., "created_at": ...}
     #       NOT the whole user — why not? (look at the columns of User)
     return {"username": user.username, "created_at": user.created_at}  
+
+@app.post("/api/devices", response_model=DeviceCreated, status_code=201)
+def create_device(body: DeviceIn, session: SessionDep, current_user: CurrentUser):
+    # TODO 1: key = generate_device_key()
+    # TODO 2: row = Device(name=body.name, key_hash=hash_device_key(key))
+    # TODO 3: add, commit, refresh
+    # TODO 4: return DeviceCreated(**row.model_dump(), key=key)
+    #         ← the ONLY place the plain key ever leaves the server
+    
+    # First get key and hash it 
+    key = generate_device_key()
+    row = Device(name=body.name, key_hash=hash_device_key(key))
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return DeviceCreated(**row.model_dump(), key=key)
+    ...
+
+
+@app.get("/api/devices", response_model=list[DeviceOut])
+def list_devices(session: SessionDep, current_user: CurrentUser):
+    # TODO: return all Device rows
+    #   (response_model drops key_hash for you — try removing it later and see!)
+    return session.exec(select(Device)).all()
+    ...
+
+
+@app.delete("/api/devices/{device_id}", status_code=204)
+def revoke_device(device_id: int, session: SessionDep, current_user: CurrentUser):
+    # TODO 1: row = session.get(Device, device_id)
+    # TODO 2: None → 404 "Device not found"
+    # TODO 3: row.revoked = True, then add + commit   (soft delete, no session.delete!)
+    row = session.get(Device, device_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Device not found"
+        )
+    row.revoked = True
+    session.add(row)
+    session.commit()

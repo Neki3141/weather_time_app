@@ -1146,7 +1146,35 @@ tests/
 - Not protected with JWT: `/health` (Docker), `/api/auth/token` (login itself), `/api/display`
   (Arduino can't log in → device key in Lesson 5).
 
-## 32. Words to search later
+## 32. Device keys (Lesson 5)
+
+### API key, stored as SHA-256
+- The Arduino can't do a login flow, so it sends one long random key in a header: `X-Device-Key`.
+- Key = `secrets.token_urlsafe(24)` (192 random bits). Shown **once** on `POST /api/devices`; the DB keeps only `sha256(key)`.
+- SHA-256 (fast) is OK here, Argon2 (slow) is for passwords: a random 192-bit key can't be guessed, a human password can.
+- Same key → same SHA-256 → we can search `WHERE key_hash == ...`. Argon2 has a random salt, so it can't be searched.
+- Lost key? The server can't show it again (it only has the hash). Make a new device, revoke the old one.
+
+### Revoke (soft delete), not delete
+- `DELETE /api/devices/{id}` sets `revoked = True` and keeps the row.
+- Why: (1) tell a **revoked** key apart from an **unknown** key, (2) history, (3) undo.
+
+### ⚠️ Security notes / known weak spots
+- **Plain HTTP on the LAN:** the key travels in clear text. Anyone sniffing the home WiFi can copy it.
+  OK for home use; never port-forward this server to the internet (spec §7).
+- **Stolen device or copied key:** the attacker keeps working until you revoke it.
+  → `require_device` logs a `warning` when a **revoked** key is used (log the device *name*, never the key).
+  A revoked key showing up = someone is using a key you took away on purpose.
+- Same 401 `"Invalid device key"` for missing / unknown / revoked, so an attacker can't tell which case they hit.
+
+### Schema changes: `create_all()` never alters a table
+- `create_all()` only creates **missing** tables. Adding a field to a model later does NOT add the column.
+- Happened here: `fastapi dev` reloaded while `Device` was half-written → table without `revoked`.
+  Fixed once by hand: `ALTER TABLE device ADD COLUMN revoked BOOLEAN NOT NULL DEFAULT 0;`
+  (`DEFAULT` is required because existing rows need a value for a `NOT NULL` column.)
+- The real tool is **migrations** (Alembic). Maybe in Lesson 7.
+
+## 33. Words to search later
 
 - **ASGI**, **routing**, **request validation**
 - **Pydantic**, **schema**, **lax mode** vs strict mode
@@ -1182,3 +1210,4 @@ tests/
 - **entry point**, **process isolation**, **transaction / ACID**, **migrations / Alembic**, **hash vs encryption**, **salt**, **rainbow table**, **Argon2**
 - **JWT**, **bearer token**, **refresh token**, **OAuth2 password flow**, **username enumeration**, **timing attack / side channel**, **break-glass**, **check-then-act race**, **defense in depth**
 - **signed vs encrypted**, **opaque token**, **whoami endpoint**, **stateless**, **allowlist**, **offline attack**, **session cookie**, **CSRF**, **safe methods**
+- **API key**, **soft delete**, **audit trail**, **feature flag**, **backward-compatible rollout**, **schema migration**, **make illegal states unrepresentable**

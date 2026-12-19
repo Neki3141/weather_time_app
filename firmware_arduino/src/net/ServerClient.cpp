@@ -3,8 +3,8 @@
 #include <WiFiNINA.h>
 #include "config.h"
 
-ServerClient::ServerClient(const char* ssid, const char* pass, const char* host, uint16_t port)
-    : ssid_(ssid), pass_(pass), host_(host), port_(port) {}
+ServerClient::ServerClient(const char* ssid, const char* pass, const char* host, uint16_t port, const char* deviceKey)
+    : ssid_(ssid), pass_(pass), host_(host), port_(port), deviceKey_(deviceKey) {}
 
 void ServerClient::begin() {
     if (WiFi.status() == WL_NO_MODULE) {
@@ -72,6 +72,8 @@ bool ServerClient::fetch(char* body, size_t cap) {
     }
     client.print(F("GET " API_PATH " HTTP/1.0\r\nHost: "));
     client.print(host_);
+    client.print(F("\r\nX-Device-Key: "));
+    client.print(deviceKey_);
     client.print(F("\r\nConnection: close\r\n\r\n"));
 
     char status[16];

@@ -23,7 +23,7 @@ Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-
 **Lesson 4 done 2026-12-18** (43 tests). Optional cleanup: leftover `# TODO` / `...` lines in
 `security.py`, `cli.py`, `main.py`, `test_auth.py`; login's duplicated `HTTPException` → one `bad_login`.
 
-**Now: Lesson 5, device keys.** Started 2026-12-18.
+**Now: Lesson 5, device keys.** Started 2026-12-18. Step 1 done (Device table + /api/devices; fixed missing `revoked` column by hand with ALTER TABLE — create_all never alters tables; Alembic offered for Lesson 7). Steps 1–4 done. Left: fix key logging, curl-without-key check on the running server, then commit.
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
@@ -73,10 +73,12 @@ Concepts: hashing vs encryption, Argon2, OAuth2 password flow, JWT (header/paylo
 
 ## Lesson 5 — Device keys
 Concepts: API keys, storing secrets as hashes, revocation, headers.
-- [ ] `Device` model; `POST/GET/DELETE /api/devices`
-- [ ] `require_device` dependency on `/api/display` (+ `DEVICE_AUTH_REQUIRED` switch)
-- [ ] Add the `X-Device-Key` header to the firmware
-- [ ] Tests: missing, wrong, revoked key
+- [x] `Device` model; `POST/GET/DELETE /api/devices`
+- [x] `require_device` dependency on `/api/display` (+ `DEVICE_AUTH_REQUIRED` switch) — also accepts an admin JWT (owner's choice; spec §5 not updated yet)
+  - [ ] **Before commit:** `security.py` ~line 154 logs the plain key — remove `{key}`, use `%s` (hard rule)
+  - [ ] Migration mode returns before `last_seen_at` update — write the failing test first, then fix
+- [x] Add the `X-Device-Key` header to the firmware (works on the board with `DEVICE_AUTH_REQUIRED=true`, 2026-12-19)
+- [x] Tests: missing, wrong, revoked key (+ admin JWT, bad token, migration mode — 53 tests)
 **Done when:** `curl /api/display` without a key gets 401, and the Arduino still works.
 
 ## Lesson 6 — Tiny admin page (optional)

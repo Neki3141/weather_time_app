@@ -3,12 +3,13 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlmodel import select
 
 from app.config import settings
 from app.db import get_session
 from app.main import app
-from app.models import User
-from app.security import ALGORITHM, create_access_token, hash_password
+from app.models import User, Device
+from app.security import ALGORITHM, create_access_token, hash_device_key, hash_password, generate_device_key, require_device
 
 PROTECTED = [
     ("GET", "/api/me"),
@@ -107,10 +108,91 @@ def test_login_then_me(anon_client, admin):
     ...
 
 
-def test_health_and_display_are_not_locked(anon_client):
-    # TODO 9: /health → 200.  /api/display → NOT 401
-    #         (it's 503 with no places — that's fine, we only care that it's not "who are you?")
-    r1 = anon_client.get("/health")
-    assert r1.status_code == 200
-    r2 = anon_client.get("/api/display")
-    assert r2.status_code != 401
+
+# ---------------------------------------------------------------------------
+# /api/display access rule (Lesson 5):
+#   valid admin JWT  OR  valid, not-revoked device key  → allowed
+#   anything else                                       → 401
+#   (unless DEVICE_AUTH_REQUIRED=false: migration mode lets everyone in)
+# "allowed" = NOT 401. With no places configured the endpoint answers 503,
+# which is fine: we only test "who are you?", not the weather.
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def device_auth_on(monkeypatch):
+    """Tests must not depend on what .env says. Force the switch ON."""
+    monkeypatch.setattr(settings, "device_auth_required", True)
+
+
+@pytest.fixture
+def device_key(session):
+    """A real, active device in the test DB. Returns its plain key."""
+    key = generate_device_key()
+    session.add(Device(name="desk-clock", key_hash=hash_device_key(key)))
+    session.commit()
+    return key
+
+
+def test_health_needs_nothing(anon_client):
+    assert anon_client.get("/health").status_code == 200
+
+
+def test_display_without_anything_is_401(anon_client):
+    assert anon_client.get("/api/display").status_code == 401
+
+
+def test_display_with_device_key_is_allowed(anon_client, device_key):
+    r = anon_client.get("/api/display", headers={"X-Device-Key": device_key})
+    assert r.status_code != 401
+
+
+def test_display_with_admin_token_is_allowed(anon_client, admin):
+    token = create_access_token(admin.username)
+    r = anon_client.get("/api/display", headers=bearer(token))
+    assert r.status_code != 401
+
+
+def test_display_with_wrong_key_is_401(anon_client, device_key):
+    r = anon_client.get("/api/display", headers={"X-Device-Key": "not-a-real-key"})
+    assert r.status_code == 401
+
+
+def test_display_with_revoked_key_is_401(anon_client, session, device_key):
+    device = session.exec(select(Device)).one()
+    device.revoked = True
+    session.add(device)
+    session.commit()
+    r = anon_client.get("/api/display", headers={"X-Device-Key": device_key})
+    assert r.status_code == 401
+
+
+def test_display_with_bad_token_and_no_key_is_401(anon_client):
+    r = anon_client.get("/api/display", headers=bearer("garbage"))
+    assert r.status_code == 401
+
+
+def test_display_with_token_of_deleted_user_is_401(anon_client):
+    # a correctly signed token, but no such user in the DB
+    token = create_access_token("ghost")
+    r = anon_client.get("/api/display", headers=bearer(token))
+    assert r.status_code == 401
+
+
+def test_display_bad_token_does_not_block_good_key(anon_client, device_key):
+    headers = {**bearer("garbage"), "X-Device-Key": device_key}
+    r = anon_client.get("/api/display", headers=headers)
+    assert r.status_code != 401
+
+
+def test_display_updates_last_seen(anon_client, session, device_key):
+    device = session.exec(select(Device)).one()
+    assert device.last_seen_at is None
+    anon_client.get("/api/display", headers={"X-Device-Key": device_key})
+    session.refresh(device)
+    assert device.last_seen_at is not None
+
+
+def test_migration_mode_lets_old_firmware_in(anon_client, monkeypatch):
+    monkeypatch.setattr(settings, "device_auth_required", False)
+    r = anon_client.get("/api/display")      # old firmware: no header at all
+    assert r.status_code != 401
