@@ -27,6 +27,8 @@ Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-
 
 **Lesson 6 done 2026-12-19** (57 tests). Checked in headless Chromium at phone width; not yet tried on the real phone + OLED.
 
+Structure review 2026-12-19: B+. Owner keeps the structure as is (all routes in `main.py`); refactor ideas (APIRouter, `WeatherUnavailable`) parked. Must fix in Lesson 7: `db.py` creates `data/` relative to the working dir, not from `DATABASE_URL`.
+
 **Now: Lesson 7, deploy to CasaOS.**
 
 ## Lesson 0 — Tooling and your first endpoint

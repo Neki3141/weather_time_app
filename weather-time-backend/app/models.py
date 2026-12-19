@@ -1,13 +1,30 @@
-# This file for creating the database tables. SQLModel is a library that combines SQLAlchemy and Pydantic, allowing you to define database models that can also be used for data validation and serialization.
+"""Database tables (SQLModel), spec §4.
+
+SQLModel combines SQLAlchemy (the database side) and Pydantic (validation), so each
+class here is both a table and a data model. Tables are created at startup by
+``db.create_db_and_tables()``; ``create_all`` only creates missing tables, it never
+adds columns to an existing one.
+
+Request/response shapes for the API live in ``schemas.py``, not here.
+"""
 from sqlmodel import SQLModel, Field
 from datetime import datetime, timezone
 
+
 class DisplaySettings(SQLModel, table=True):
-    """Single row (id=1): how the display looks. Spec §4."""
-    # TODO id: int | None, primary key  (hint: Field(default=None, primary_key=True))
-    # TODO layout: int, default 2
-    # TODO rotate: int, default 8
-    # TODO poll: int, default 15
+    """How the display looks. Exactly one row, id=1 (spec §4).
+
+    The row is created by ``db.create_db_and_tables()`` and changed with
+    PATCH /api/settings.
+
+    Attributes:
+        id: Primary key; always 1.
+        layout: Screen layout on the OLED: 1 (one place) or 2 (two places). Default 2.
+        rotate: Seconds between switching places, 2..60 (checked in ``SettingsUpdate``).
+            Default 8.
+        poll: Seconds between Arduino polls, 5..300 (checked in ``SettingsUpdate``).
+            Default 15.
+    """
     id: int | None = Field(default=None, primary_key=True)
     layout: int = Field(default=2)
     rotate: int = Field(default=8)
@@ -15,32 +32,40 @@ class DisplaySettings(SQLModel, table=True):
 
 
 class Place(SQLModel, table=True):
-    """One configured city. Max 2 rows. Spec §4."""
-    # TODO id: primary key, like above
-    # TODO position: int  -- 0 or 1, and it must be UNIQUE  (hint: Field(unique=True))
-    # TODO label: str     -- what the OLED shows, e.g. "AMSTERDAM"
-    # TODO query: str     -- what the admin typed, e.g. "amsterdam"
-    # TODO lat: float, lon: float
-    # TODO country: str   -- e.g. "NL"
+    """One configured city. At most 2 rows, one per slot (spec §4).
+
+    Attributes:
+        id: Primary key.
+        position: Slot 0 or 1. UNIQUE, so a slot holds at most one city.
+        label: What the OLED shows, stored uppercase, 1..16 chars, e.g. "AMSTERDAM".
+        query: What the admin typed in the search, e.g. "amsterdam".
+        lat: Latitude in degrees, -90..90.
+        lon: Longitude in degrees, -180..180.
+        country: ISO 3166 two-letter code, e.g. "NL".
+    """
     id: int | None = Field(default=None, primary_key=True)
     position: int = Field(unique=True)
     label: str
     query: str
     lat: float
     lon: float
-    country: str  
+    country: str
 
 
 class User(SQLModel, table=True):
-    """An admin who can log in. Spec §4."""
-    # TODO id: primary key, same as the other tables
-    # TODO username: str — must be UNIQUE (two admins called "kien" would be a mess)
-    #      hint: Field(unique=True, index=True)   index = fast lookup at login
-    # TODO password_hash: str — NOT "password"! The name reminds every future reader.
-    # TODO created_at: datetime — filled in automatically when the row is made
-    #      hint: Field(default_factory=lambda: datetime.now(timezone.utc))
-    #      (default_factory = "call this function for each new row",
-    #       not "use one fixed value computed when the file loads")
+    """An admin who can log in (spec §4). Created with ``python -m app.cli create-admin``.
+
+    Attributes:
+        id: Primary key.
+        username: Login name. UNIQUE, and indexed for a fast lookup at login.
+        password_hash: Argon2 hash of the password. The plain password is never stored;
+            the column name says so on purpose.
+        created_at: UTC time the row was created, filled in automatically.
+
+    Note:
+        ``default_factory`` calls the lambda for every new row. A plain ``default=``
+        would be computed once, when the file loads, and every user would share it.
+    """
     id: int | None = Field(default=None, primary_key=True)
     username: str = Field(unique=True, index=True)
     password_hash: str
@@ -48,16 +73,18 @@ class User(SQLModel, table=True):
 
 
 class Device(SQLModel, table=True):
-    """A display allowed to read /api/display. Spec §4."""
-    # TODO id: primary key, like the other tables
-    # TODO name: str            -- e.g. "desk-clock", so you know which one to revoke
-    # TODO key_hash: str        -- SHA-256 hex of the key. UNIQUE + indexed
-    #      (why indexed? every poll, every 15 s, looks a device up by this column)
-    # TODO created_at: datetime -- same default_factory trick as User
-    # TODO last_seen_at: datetime | None -- None until the device first calls us
-    #      hint: Field(default=None)
-    # TODO revoked: bool        -- default False
+    """A display allowed to read GET /api/display (spec §4).
 
+    Attributes:
+        id: Primary key; used in DELETE /api/devices/{id}.
+        name: Human label, e.g. "desk-clock", so you know which one to revoke.
+        key_hash: SHA-256 hex of the device key. The plain key is never stored.
+            UNIQUE and indexed, because every poll looks a device up by this column.
+        created_at: UTC time the device was created, filled in automatically.
+        last_seen_at: UTC time of the last accepted request; None until the first one.
+        revoked: True after DELETE /api/devices/{id}; the key then stops working.
+            The row is kept (soft delete).
+    """
     id: int | None = Field(default=None, primary_key=True)
     name: str
     key_hash: str = Field(unique=True, index=True)

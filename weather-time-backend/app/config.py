@@ -1,22 +1,37 @@
+"""Server configuration from environment variables and ``.env`` (spec §8).
+
+Import the one shared instance everywhere: ``from app.config import settings``.
+Secrets (``OWM_API_KEY``, ``JWT_SECRET``) live only in ``.env``, which is git-ignored;
+``.env.example`` lists every variable with placeholder values.
+"""
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Server configuration, read from env vars and .env (spec §8)."""
+    """Server configuration, read from env vars and ``.env`` (spec §8).
 
-    # TODO: tell pydantic-settings to also read the file ".env"
-    #   hint: model_config = SettingsConfigDict(env_file=..., extra="ignore")
-    #   (extra="ignore" = don't crash on unknown keys in .env)
+    pydantic-settings matches each lowercase field to its uppercase variable
+    (``DATABASE_URL`` -> ``database_url``) and converts the text to the field's type.
+    A real environment variable wins over the same key in ``.env``.
+
+    Attributes:
+        database_url: SQLAlchemy URL of the SQLite file. Default "sqlite:///./data/display.db"
+            (relative to the folder the server is started from).
+        weather_cache_seconds: How long fetched weather counts as fresh, in seconds.
+            Default 600.
+        device_auth_required: True: GET /api/display needs a valid ``X-Device-Key``
+            (or an admin JWT). False: migration mode, unknown callers are let in too.
+        jwt_expire_minutes: Lifetime of a login token, in minutes. Default 60.
+        owm_api_key: OpenWeatherMap API key. Secret.
+        jwt_secret: Key that signs login tokens (HS256). Secret; anyone who knows it can
+            forge an admin token. Must not be empty (PyJWT refuses an empty key).
+
+    Note:
+        ``extra="ignore"`` means unknown keys in ``.env`` don't crash the server.
+    """
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # TODO: one field per row of spec §8, with a type and a default.
-    #   Field names are lowercase; pydantic-settings matches DATABASE_URL -> database_url.
-    #   - database_url: str            default "sqlite:///./data/display.db"
-    #   - weather_cache_seconds: int   default 600
-    #   - device_auth_required: bool   default True
-    #   - jwt_expire_minutes: int      default 60
-    #   - owm_api_key: str             default ""   (we need it in Lesson 3)
-    #   - jwt_secret: str              default ""   (we need it in Lesson 4)
     database_url: str = "sqlite:///./data/display.db"
     weather_cache_seconds: int = 600
     device_auth_required: bool = True
@@ -24,7 +39,6 @@ class Settings(BaseSettings):
     owm_api_key: str = ""
     jwt_secret: str = ""
 
-# TODO: create ONE instance here, so other files can do:
-#   from app.config import settings
-# This is a singleton pattern: there is only one Settings instance in the whole app.
+
+# The one Settings instance for the whole app (singleton), read once at import time.
 settings = Settings()
