@@ -1,3 +1,4 @@
+# This file for creating the database tables. SQLModel is a library that combines SQLAlchemy and Pydantic, allowing you to define database models that can also be used for data validation and serialization.
 """Database tables (SQLModel), spec §4.
 
 SQLModel combines SQLAlchemy (the database side) and Pydantic (validation), so each

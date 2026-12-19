@@ -28,7 +28,7 @@ def create_admin() -> None:
         Works on a fresh, empty database: it creates the tables first. The password is
         never printed or logged.
     """
-    create_db_and_tables()
+    create_db_and_tables()          # works even on a fresh, empty database
     with Session(engine) as session:
         username = input("Username: ").strip()
         if not username:
@@ -39,6 +39,7 @@ def create_admin() -> None:
             print(f"Error: Username '{username}' already exists.")
             sys.exit(1)
 
+        # Password check
         password = getpass.getpass("Password: ")
         password_confirm = getpass.getpass("Repeat: ")
         if password != password_confirm:
@@ -69,6 +70,6 @@ def main() -> None:
         create_admin()
 
 
-# Runs only when started as a program (python -m app.cli), not when imported.
+# this is like 2nd process create beside application, so we need to call main() to run the CLI
 if __name__ == "__main__":
     main()

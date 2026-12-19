@@ -107,7 +107,7 @@ def decode_access_token(token: str) -> str | None:
     return payload.get("sub")
 
 
-# Reads "Authorization: Bearer <token>" and gives just <token>; 401 if the header is missing.
+# reads "Authorization: Bearer <token>" and gives you just <token>
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
 
 
@@ -155,7 +155,8 @@ def get_current_user(
     return user
 
 
-# Route parameter type: "the logged-in User, via Depends(get_current_user)".
+# short form, like SessionDep
+# This is a type alias: CurrentUser is "User, but with Depends(get_current_user) automatically applied" like function parameters.
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
@@ -190,12 +191,15 @@ def hash_device_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-# auto_error=False: a missing header gives None instead of FastAPI's own error, so
-# require_device decides itself (needed for the DEVICE_AUTH_REQUIRED switch).
+# auto_error=False → if the header is missing we get None (instead of FastAPI
+# raising its own error), so WE decide — needed for the DEVICE_AUTH_REQUIRED switch
 device_key_header = APIKeyHeader(name="X-Device-Key", auto_error=False)
 optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
 
 
+# This can return none because this is just a check function. Exceptions a raised to block instead of return false.
+# This is used to check if the device is valid or not. If it is valid, it returns the device object.
+# If it is not valid, it raises an HTTPException with a 401 status code.
 def require_device(
     key: Annotated[str | None, Depends(device_key_header)],
     token: Annotated[str | None, Depends(optional_oauth2_scheme)],
@@ -229,6 +233,7 @@ def require_device(
         Writes to the database (``last_seen_at``) on every accepted device request. The
         warning logs never contain the key itself.
     """
+    # A logged-in user doesn't need a device key
     if token is not None:
         username = decode_access_token(token)
         if username is not None:
@@ -261,6 +266,6 @@ def require_device(
     return device
 
 
-# Route parameter type: "the calling Device, via Depends(require_device)".
+# Short form, like SessionDep for CurrentUser.  CurrentDevice is "Device, but with Depends(require_device) automatically applied" like function parameters.
 # The value can be None (admin JWT or migration mode), despite the Device type.
 CurrentDevice = Annotated[Device, Depends(require_device)]

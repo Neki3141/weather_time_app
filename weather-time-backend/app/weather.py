@@ -25,7 +25,7 @@ WEATHER_URL = "https://api.openweathermap.org/data/2.5/weather"
 # OWM "main" values that all show as FOG on the OLED.
 FOG_WORDS = {"Mist", "Fog", "Haze", "Smoke", "Dust"}
 
-CACHE_MAX_SIZE = 10  # max places kept in the weather cache; the oldest entry is evicted first
+CACHE_MAX_SIZE = 10  # optional: limit cache size to 10 entries
 
 
 async def geocode(q: str) -> list[dict]:
@@ -45,7 +45,8 @@ async def geocode(q: str) -> list[dict]:
     Note:
         Not cached: every call goes to OWM. Failures are logged at error level.
     """
-    # Equivalent: curl "https://api.openweathermap.org/geo/1.0/direct?q=amsterdam&limit=5&appid=API_KEY"
+    # These parameters for sending the GET request to the OpenWeatherMap geocoding API (like curl)
+    # curl "https://api.openweathermap.org/geo/1.0/direct?q=amsterdam&limit=5&appid=API_KEY"
     params = {
         "q": q,
         "limit": 5,
@@ -126,6 +127,9 @@ def to_contract(owm: dict) -> dict:
     }
 
 
+# curl "https://api.openweathermap.org/data/2.5/weather?lat=52.37&lon=4.90&units=metric&appid=API_KEY"
+# This function use to_contract to reformat data from OWM API to match the contract v1 weather fields.
+# It fetches the current weather for a given latitude and longitude, and raises an HTTPException with status code 502 if the OpenWeatherMap API fails to respond correctly.
 async def fetch_weather(lat: float, lon: float) -> dict:
     """Fetch current weather for one place from OWM, without the cache.
 
@@ -144,7 +148,6 @@ async def fetch_weather(lat: float, lon: float) -> dict:
     Note:
         ``units=metric`` makes OWM send °C; without it you get Kelvin (7 °C -> 280).
     """
-    # Equivalent: curl "https://api.openweathermap.org/data/2.5/weather?lat=52.37&lon=4.90&units=metric&appid=API_KEY"
     params = {
         "lat": lat,
         "lon": lon,
@@ -203,9 +206,9 @@ async def get_weather(lat: float, lon: float) -> dict:
         else:
             logger.error("weather unavailable for lat=%s, lon=%s", lat, lon)
             raise HTTPException(503, "weather unavailable")
-    _cache.pop(key, None)  # remove the old entry first, so this key counts as newest
+    _cache.pop(key, None)  # remove old cache entry if it exists
     _cache[key] = (now, data)
-    if(len(_cache) > CACHE_MAX_SIZE):
+    if(len(_cache) > CACHE_MAX_SIZE):  # optional: limit cache size to 10 entries
         oldest_key = min(_cache, key=lambda k: _cache[k][0])
         _cache.pop(oldest_key)
     return data

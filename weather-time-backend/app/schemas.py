@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 
 
+# This is like create struct in C
 class Place(BaseModel):
     """One city in the contract v1 payload. Field names must match contract v1 exactly.
 
@@ -48,6 +49,7 @@ class DisplayPayload(BaseModel):
         utc: Current UTC time in Unix seconds; the Arduino sets its clock from it.
         places: 1 or 2 places, in slot order.
     """
+    # Literal is used to specify that the value must be exactly 1 for v, and either 1 or 2 for layout. The other fields have constraints specified using Field.
     v: Literal[1] = Field(..., description="Contract version (always 1)")
     layout: Literal[1, 2] = Field(..., description="Layout (1 or 2)")
     rotate: int = Field(..., ge=2, le=60, description="Rotation interval in seconds")
@@ -117,7 +119,7 @@ class DeviceOut(BaseModel):
     revoked: bool
 
 
-class DeviceCreated(DeviceOut):
+class DeviceCreated(DeviceOut):    # ← inherits every field of DeviceOut
     """Response of POST /api/devices: every ``DeviceOut`` field plus the plain key.
 
     Attributes:

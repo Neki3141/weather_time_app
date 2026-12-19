@@ -49,7 +49,7 @@ def test_display_matches_fake_server_shape(client : TestClient):
     respx.get(WEATHER_URL).mock(return_value=httpx.Response(200, json=OWM_OK))
 
     ref = reference_payload()
-    # Fresh test DB has 0 places → put 2, like the fake server's reference
+    # Arrange: fresh test DB has 0 places → put 2, like the fake server's reference
     client.put("/api/places/0", json=AMS)
     client.put("/api/places/1", json=NY)
     response = client.get("/api/display")

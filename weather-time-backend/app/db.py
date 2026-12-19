@@ -33,9 +33,10 @@ def create_db_and_tables() -> None:
         the folder in ``DATABASE_URL``. They match only when the server is started
         from ``weather-time-backend/`` with the default URL.
     """
+    # This pathlib will create the "data" folder if it doesn't exist, and then create the database tables.
     pathlib.Path("data").mkdir(exist_ok=True)
     SQLModel.metadata.create_all(engine)
-    # The app expects exactly one DisplaySettings row with id=1; create it with defaults.
+    # This code ensures that there is always a row in the DisplaySettings table with id=1. If it doesn't exist, it creates one with default values.
     session = Session(engine)
     if session.get(DisplaySettings, 1) is None:
         session.add(DisplaySettings(id=1))
@@ -50,9 +51,11 @@ def get_session():
         A ``Session`` on the shared engine. It is closed automatically after the
         route returns, even if the route raised.
     """
+    # This code helps FastAPI inject a database session into a route function.
+    # It creates a session, yields it to the route, and then closes it after the route is done.
     with Session(engine) as session:
         yield session
 
 
-# Route parameter type: "a Session, injected by Depends(get_session)".
+# short form for the type of a route parameter that is a database session type
 SessionDep = Annotated[Session, Depends(get_session)]

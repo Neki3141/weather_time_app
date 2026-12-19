@@ -45,6 +45,7 @@ def test_hash_is_not_the_password():
 
 def test_same_password_gives_different_hashes():
     """Hashing the same password twice gives different hashes (random salt)."""
+    # random salt -> different every time
     assert hash_password("secret123") != hash_password("secret123")
 
 
@@ -91,6 +92,7 @@ def test_expired_token_is_rejected():
 
 def test_token_without_exp_is_rejected():
     """A token without ``exp`` is rejected (regression: PyJWT only checks exp IF it exists)."""
+    # Regression test: PyJWT only checks exp IF it exists.
     token = make_token({"sub": "admin"})
     assert decode_access_token(token) is None
 

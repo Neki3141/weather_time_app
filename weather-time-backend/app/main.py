@@ -45,6 +45,7 @@ async def lifespan(app: FastAPI):
     """
     create_db_and_tables()
     yield
+    # nothing to clean up yet (shutdown)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -97,6 +98,7 @@ def read_settings(session: SessionDep,
     Raises:
         HTTPException: 401 without a valid admin token.
     """
+    # Spec §5: the settings row + the configured places, so the admin page needs one call
     rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
     return {**get_settings(session=session).model_dump(), "places": rows}
 
@@ -119,7 +121,7 @@ def update_settings(body: SettingsUpdate,
             or the wrong type (e.g. ``"2"`` instead of ``2``).
     """
     row = get_settings(session=session)
-    # Only the fields the client actually sent (exclude_unset) and that aren't null.
+    # Model dump to transform the Pydantic model into a dictionary, excluding unset fields and None values
     data = body.model_dump(exclude_unset=True, exclude_none=True)
     row.sqlmodel_update(data)
     session.add(row)
@@ -128,6 +130,7 @@ def update_settings(body: SettingsUpdate,
     return row
 
 
+# This position parameter is an int, and FastAPI will validate that it's between 0 and 1 (inclusive) before calling this function.
 @app.put("/api/places/{position}")
 def put_place(
     position: Annotated[int, Path(ge=0, le=1)],
@@ -211,7 +214,7 @@ def delete_place(
 
 
 @app.get("/api/display", response_model=DisplayPayload)
-async def get_display(session: SessionDep, current_device: CurrentDevice):
+async def get_display(session: SessionDep, current_device: CurrentDevice):          # <- now async: it awaits the network
     """Everything the Arduino draws: contract v1 (spec §2). Needs ``X-Device-Key`` or an admin JWT.
 
     Returns:
@@ -315,6 +318,7 @@ def create_device(body: DeviceIn, session: SessionDep, current_user: CurrentUser
     Raises:
         HTTPException: 401 without a valid admin token; 422 if the name is invalid.
     """
+    # First get key and hash it
     key = generate_device_key()
     row = Device(name=body.name, key_hash=hash_device_key(key))
     session.add(row)

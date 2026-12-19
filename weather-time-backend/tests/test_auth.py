@@ -195,6 +195,7 @@ def test_display_with_bad_token_and_no_key_is_401(anon_client):
 
 def test_display_with_token_of_deleted_user_is_401(anon_client):
     """A correctly signed token for a user who isn't in the database gets 401."""
+    # a correctly signed token, but no such user in the DB
     token = create_access_token("ghost")
     r = anon_client.get("/api/display", headers=bearer(token))
     assert r.status_code == 401

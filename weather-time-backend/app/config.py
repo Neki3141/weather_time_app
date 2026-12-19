@@ -40,5 +40,5 @@ class Settings(BaseSettings):
     jwt_secret: str = ""
 
 
-# The one Settings instance for the whole app (singleton), read once at import time.
+# This is a singleton pattern: there is only one Settings instance in the whole app.
 settings = Settings()

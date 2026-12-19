@@ -64,12 +64,17 @@ def client(session):
     def get_session_override():
         return session
 
+    #  It's never saved and never checked, it just "is" the logged-in user.
     def get_current_user_override():
         return User(username="testuser", password_hash="dummyhash")
     app.dependency_overrides[get_session] = get_session_override
+    # This line registers the override for get_current_user, so that it returns a dummy user for testing purposes.
+    # This allows tests to bypass authentication and focus on testing other functionality.
     app.dependency_overrides[get_current_user] = get_current_user_override
 
     def require_device_override():
+        # This override is used to bypass the device authentication check during testing.
+        # It returns a dummy device object, allowing tests to proceed without requiring a valid device key.
         return Device(name="testdevice", key_hash="dummyhash", revoked=False)
     app.dependency_overrides[require_device] = require_device_override
 
