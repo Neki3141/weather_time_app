@@ -14,17 +14,19 @@ Layout& Renderer::active() {
 void Renderer::splash(const char* msg) {
     g_.setFont(u8g2_font_6x10_tr);
     g_.setFontPosTop();
-    const int16_t x = (128 - g_.getStrWidth(msg)) / 2;
+    const int16_t x = (Layout::kScreenW - g_.getStrWidth(msg)) / 2;
+    const int16_t kLineH = 8; // 6x10 caps (7 rows) + 1 blank row
+    const int16_t y = (Layout::kScreenH - kLineH) / 2;
     g_.firstPage();
     do {
-        g_.drawStr(x, 28, msg);
+        g_.drawStr(x, y, msg);
     } while (g_.nextPage());
 }
 
 void Renderer::draw(const Frame& f) {
     Layout& layout = active();
     g_.setFontPosTop();
-    g_.setFontMode(1); // transparent: needed for black-on-white text in the time bar
+    g_.setFontMode(1); // transparent glyph background
     g_.firstPage();
     do {
         layout.draw(g_, f);

@@ -27,7 +27,7 @@ The time is the hero element: tall 20 × 32 digits fill most of the screen.
 |     ██     ██      ██ ▪▪     ██         ██                     |        icon 24x24 @ x=101,y=16
 |   ██████   ██████████      ██████       ██             +7°C    |  y=42  temp 6x8 under icon
 |----------------------------------------------------------------|  y=51  line
-| CLOUDY                                    H 9°  L 3°   HUM 82% |  y=55  status + details, 6x8
+| CLOUDY                                    H 9°  L 3°   HUM 82% |  y=54  status + details, 6x8
 +----------------------------------------------------------------+
 ```
 
@@ -40,14 +40,16 @@ The time is the hero element: tall 20 × 32 digits fill most of the screen.
 | Weather icon | bitmap | 101 | 16 | 24 × 24 |
 | Temperature | 6×8 | centred under icon (≈ 101) | 42 | "+7°C" = 24 × 8 |
 | Line | – | 0–127 | 51 | 128 × 1 |
-| **Weather status** | 6×8 | 0 | 55 | ≤ 8 chars |
-| High / low + humidity | 6×8 | right-aligned (127) | 55 | ≈ 78 × 8 |
+| **Weather status** | 6×8 | 0 | 54 | ≤ 8 chars |
+| High / low + humidity | 6×8 | right-aligned (127) | 54 | ≈ 78 × 8 |
 
 ---
 
 ## Option 2 — two places, vertical split
 
-Each half is 63 px wide. To make the time stand out, it is drawn **inverted**: a white bar with black digits. It uses 12 × 20 digits, taller than the earlier 12 × 16 ones.
+Each half is 63 px wide. To make the time stand out, it is drawn **inverted**: a white bar with black digits.
+
+> **Amended 2026-12-12:** the time is no longer inverted (the always-lit white bar would burn in). Blue zone of each column, as glyph tops: time `logisoso18` at y 20, separator line at y 42 (x+2, 58 px), 16 px icon at (x+1, 44), temperature in `6x10` at (x+20, 44), status in `5x7` at (x+20, 53). The lowest pixel is row 59, leaving room for the burn-in shift down. The yellow header (city y 0, date y 8) shifts sideways only. It uses 12 × 20 digits, taller than the earlier 12 × 16 ones.
 
 ```
  x=0                       x=63 x=64                       x=127
@@ -111,7 +113,7 @@ Short labels that fit both layouts (≤ 8 chars). The icon codes match OpenWeath
   - U8g2: `drawBox(x, 17, 62, 22)` → `setDrawColor(0)` → `drawStr(...)` → `setDrawColor(1)`
   - Adafruit GFX: `fillRect(x, 17, 62, 22, WHITE)` → `setTextColor(BLACK)`
 - **Degree sign:** the default Adafruit font has no `°`. Use CP437 char 247, or draw `drawCircle(x, y, 1)`.
-- **Blinking colon:** toggling `:` every second makes the time even more noticeable at no extra space cost.
+- **Colon:** steady, not blinking.
 - **Date per column (Option 2):** the date is shown in each column on purpose, because two time zones can be on different dates.
 - **Switching layouts:** long-press a button, or rotate the two screens every 5–10 s.
-- **Burn-in:** OLEDs burn in static content. Shift the whole layout ±1 px every few minutes, or dim at night with `setContrast()`.
+- **Burn-in:** OLEDs burn in static content. The firmware keeps the screen dim all the time with `setContrast()` and shifts the drawing 1 px every 3 minutes (layout 2's yellow header sideways only).

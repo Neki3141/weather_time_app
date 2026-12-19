@@ -15,11 +15,11 @@ public:
 
 private:
     /**
-     * @brief Draws one 62 px column: city, date, inverted time bar, icon, temperature, status.
+     * @brief Draws one column: city, date, time, separator, icon, temperature, status.
      * @param g    Display to draw on.
      * @param v    Place to draw.
-     * @param colX Column's left edge before the burn-in shift (0 or 65).
-     * @param f    Frame, for the colon state and burn-in shift.
+     * @param colX Column's left edge before the burn-in shift (0 or kCol2X).
+     * @param f    Frame, for the burn-in shift.
      */
     void drawColumn(U8G2& g, const PlaceView& v, int16_t colX, const Frame& f);
 };

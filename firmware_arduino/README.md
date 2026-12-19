@@ -114,8 +114,8 @@ If the board isn't found, check `pio device list`. On Linux, add yourself to the
 Tick these off on the real hardware:
 
 - [ ] **Startup:** the screen shows `WIFI...`, then `SERVER...`, then the clock. The serial log prints `OK layout=1 places=2` and the cities.
-- [ ] **Layout 1** (`--layout 1 --places 2`): one place full screen, switching city every 8 s. The colon blinks, and nothing is cut off at the edges.
-- [ ] **Layout 2** (`--layout 2 --places 2`): two columns with the time in a white bar. Each column shows its own date.
+- [ ] **Layout 1** (`--layout 1 --places 2`): one place full screen, switching city every 8 s. The colon is steady, the screen is dim, and nothing is cut off at the edges.
+- [ ] **Layout 2** (`--layout 2 --places 2`): two columns: white-on-black time (no white bar), a separator line, then the icon with temperature and status stacked beside it. Each column shows its own date.
 - [ ] **Fallback** (`--layout 2 --places 1`): shows layout 1.
 - [ ] **Long / cold values** (`--city1 "VERY LONG CITY NAME" --temp1 -12`): the city is cut to 10 characters, and in layout 2 the temperature uses the small font.
 - [ ] **Layout change:** stop the server (Ctrl+C), start it with another `--layout`. The screen changes within about 15 s.

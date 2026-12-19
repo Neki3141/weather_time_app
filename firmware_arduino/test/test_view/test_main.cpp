@@ -35,14 +35,6 @@ void test_format_temp() {
     }
 }
 
-void test_temp_uses_big_font() {
-    TEST_ASSERT_TRUE(Weather::tempUsesBigFont("+7"));
-    TEST_ASSERT_TRUE(Weather::tempUsesBigFont("-2"));
-    TEST_ASSERT_TRUE(Weather::tempUsesBigFont("23"));
-    TEST_ASSERT_FALSE(Weather::tempUsesBigFont("-12"));
-    TEST_ASSERT_FALSE(Weather::tempUsesBigFont("100"));
-}
-
 // ---- DeviceClock ----
 void test_clock_now() {
     DeviceClock c;
@@ -163,7 +155,6 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_icon_map);
     RUN_TEST(test_format_temp);
-    RUN_TEST(test_temp_uses_big_font);
     RUN_TEST(test_clock_now);
     RUN_TEST(test_now_utc_survives_millis_wrap);
     RUN_TEST(test_clock_rebase_keeps_time);

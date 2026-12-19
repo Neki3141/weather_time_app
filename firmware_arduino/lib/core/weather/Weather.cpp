@@ -25,7 +25,3 @@ void Weather::formatTemp(int16_t t, char* out) {
     if (t > 999) t = 999;
     snprintf(out, 5, (t > 0 && t < 10) ? "+%d" : "%d", (int)t);
 }
-
-bool Weather::tempUsesBigFont(const char* tempText) {
-    return strlen(tempText) <= 2;
-}

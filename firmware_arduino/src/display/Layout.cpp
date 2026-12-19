@@ -14,13 +14,13 @@ int16_t Layout::timeWidth(U8G2& g) {
     return 2 * g.getStrWidth("00") + g.getStrWidth(":") + 2;
 }
 
-int16_t Layout::drawTime(U8G2& g, int16_t x, int16_t y, const LocalTime& t, bool colon) {
+int16_t Layout::drawTime(U8G2& g, int16_t x, int16_t y, const LocalTime& t) {
     char buf[3];
     const int16_t wDigits = g.getStrWidth("00");
     const int16_t wColon = g.getStrWidth(":") + 2;
     two(buf, t.hour());
     g.drawStr(x, y, buf);
-    if (colon) g.drawStr(x + wDigits + 1, y, ":");
+    g.drawStr(x + wDigits + 1, y, ":");
     two(buf, t.minute());
     g.drawStr(x + wDigits + wColon, y, buf);
     return 2 * wDigits + wColon;

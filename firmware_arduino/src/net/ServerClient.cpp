@@ -15,31 +15,7 @@ void ServerClient::begin() {
     Serial.println(WiFi.firmwareVersion());
     // Note: this is the join timeout for WiFi.begin(), not an HTTP timeout.
     WiFi.setTimeout(WIFI_JOIN_TIMEOUT_MS);
-    logScan();
     connectWifi();
-}
-
-// One-time diagnostic: how the module sees our network.
-// enc: 2 = WPA (TKIP), 4 = WPA2 (CCMP), 8 = WPA/WPA2 auto, 5 = WEP, 7 = open, other = unsupported (e.g. WPA3)
-void ServerClient::logScan() {
-    const int8_t n = WiFi.scanNetworks();
-    bool found = false;
-    for (int8_t i = 0; i < n; ++i) {
-        const bool match = strcmp(WiFi.SSID(i), ssid_) == 0;
-        found = found || match;
-        Serial.print(match ? F("Scan* '") : F("Scan  '"));
-        Serial.print(WiFi.SSID(i));
-        Serial.print(F("' ch "));
-        Serial.print(WiFi.channel(i));
-        Serial.print(F(" rssi "));
-        Serial.print(WiFi.RSSI(i));
-        Serial.print(F(" enc "));
-        Serial.println(WiFi.encryptionType(i));
-    }
-    if (!found) {
-        Serial.print(F("Scan: SSID not seen, networks found: "));
-        Serial.println(n);
-    }
 }
 
 void ServerClient::connectWifi() {

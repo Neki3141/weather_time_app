@@ -12,6 +12,10 @@
 #define OLED_CS 10    /**< Arduino pin wired to the OLED chip select. */
 #define OLED_DC 9     /**< Arduino pin wired to the OLED data/command select. */
 #define OLED_RST 8    /**< Arduino pin wired to the OLED reset. */
+/** @brief OLED brightness, 0-255. Kept low on purpose: dimmer pixels wear (burn in) much more slowly. */
+#define OLED_CONTRAST 16
+
+#define SERIAL_BAUD 9600  /**< Serial log speed; must match monitor_speed in platformio.ini. */
 
 #define HTTP_TIMEOUT_MS 3000UL  /**< Stream read timeout and body-read deadline for one HTTP request, in ms. */
 #define WIFI_RETRY_MS 30000UL   /**< Minimum time between WiFi join attempts while disconnected, in ms. */

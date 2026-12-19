@@ -17,7 +17,6 @@ struct PlaceView {
  */
 struct Frame {
     PlaceView views[2];  /**< Places to draw; views[1] is unused by OnePlaceLayout. */
-    bool colon;          /**< Blinking colon state: true draws the ':'. */
     int8_t dx, dy;       /**< Burn-in shift in pixels, 0 or 1 each (see BurnIn). */
 };
 
@@ -28,6 +27,9 @@ struct Frame {
  */
 class Layout {
 public:
+    static const int16_t kScreenW = 128;  /**< Display width in pixels. */
+    static const int16_t kScreenH = 64;   /**< Display height in pixels. */
+
     virtual ~Layout() {}
 
     /**
@@ -38,17 +40,18 @@ public:
     virtual void draw(U8G2& g, const Frame& f) = 0;
 
 protected:
+    static const uint8_t kDegreeR = 1;       /**< Degree-circle radius next to 6x10 text. */
+    static constexpr const char* kNoData = "NO DATA";  /**< Status shown when the data is stale. */
+
     /**
-     * @brief Draws "HH:MM" in the current font, with fixed digit positions so the
-     *        blinking colon never shifts the digits.
+     * @brief Draws "HH:MM" in the current font.
      * @param g     Display to draw on.
      * @param x     Left edge in pixels.
      * @param y     Glyph top in pixels.
      * @param t     Time to show.
-     * @param colon true to draw the colon, false to leave its gap blank.
      * @return Width drawn in pixels (same as timeWidth()).
      */
-    static int16_t drawTime(U8G2& g, int16_t x, int16_t y, const LocalTime& t, bool colon);
+    static int16_t drawTime(U8G2& g, int16_t x, int16_t y, const LocalTime& t);
 
     /**
      * @brief Returns the width drawTime() uses in the current font.

@@ -111,11 +111,11 @@ The server owns uppercase/shortening; the device only defends against overflow.
 ### Device behaviour
 
 - **Time:** on each successful poll store `utc` and `millis()`; current time = stored utc + elapsed. Per place, local time = utc + `tz`. Date (weekday, day, month) computed on device from epoch (civil-from-days), English 3-letter names.
-- **Redraw:** once per second (blinking colon toggles each second).
+- **Redraw:** once per second. The colon is steady (blinking dropped 2026-12-12).
 - **Layout fallback:** `layout: 2` with only one place → draw layout 1. Layout 1 with two places → rotate every `rotate` s.
 - **Startup:** splash screen showing state: `WIFI...` → `SERVER...` → first data. Before any data, nothing else is shown.
 - **Failures:** WiFi lost → reconnect attempts in the background (non-blocking, don't freeze the clock for long; HTTP timeout ≤ 3 s). Failed poll → keep last data, retry after `poll`. If no successful poll for 30 min, weather area shows the `NO DATA` icon/status but the clock keeps running.
-- **Burn-in:** shift the whole drawing by an offset cycling through (0,0),(1,0),(1,1),(0,1) every 3 minutes. Layouts must leave room: the spec already reaches x=127/y=63 in places, so clip at the edges (a 1-px clip is acceptable).
+- **Burn-in:** the screen runs dimmed all the time (`OLED_CONTRAST` in `config.h`), and the drawing shifts by an offset cycling through (0,0),(1,0),(1,1),(0,1) every 3 minutes. Layout 2 (2026-12-12): its yellow-zone header (city, date) has no spare row, so it shifts sideways only — the old full shift pushed the date into the blue zone and cut off the status line. Its blue zone keeps the bottom rows free; `tools/preview/run.sh` fails if an unshifted frame lights row 63.
 
 ### Amendments to `Pixel design.md`
 
