@@ -192,9 +192,9 @@ Two separate kinds of caller, two mechanisms:
 
 ## 10. Deployment (CasaOS)
 
-- `Dockerfile` (python:3.12-slim, uv, run `fastapi run app/main.py --port 8080`).
+- `Dockerfile` (python:3.12-slim, uv, run `fastapi run app/main.py --port 8000`).
 - `docker-compose.yml` with `env_file: .env`, volume `./data:/app/data`,
-  port `8080:8080`, healthcheck on `/health`. Import into CasaOS as a custom app.
+  port `8000:8000`, healthcheck on `/health`. Import into CasaOS as a custom app.
 - Give the CasaOS box a fixed LAN IP (DHCP reservation) so the firmware URL is stable.
 
 ## 11. Build order (= lessons, see docs/learning/PROGRESS.md)

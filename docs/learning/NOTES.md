@@ -1174,7 +1174,172 @@ tests/
   (`DEFAULT` is required because existing rows need a value for a `NOT NULL` column.)
 - The real tool is **migrations** (Alembic). Maybe in Lesson 7.
 
-## 33. Words to search later
+## 33. Docker basics (Lesson 7)
+
+### Image vs container
+- **Image** = a frozen package: small Linux + Python 3.12 + my dependencies + `app/`.
+- **Container** = one running copy of an image. CasaOS runs containers, so the server
+  has to become an image first.
+
+### Dockerfile = layers + cache
+Every line (`FROM`, `COPY`, `RUN`) makes one **layer**. Docker caches layers and, on
+rebuild, reuses them until the first line whose input changed. So the order matters:
+```
+COPY pyproject.toml uv.lock ./   ← changes rarely
+RUN uv sync ...                  ← slow (~30 s), cached while the lock file is the same
+COPY app/ ./app/                 ← changes often, fast
+```
+Editing `main.py` only re-runs the last step. Copying everything at once would
+re-install all dependencies on every code change.
+
+### Secrets never go into the image
+Anyone with the image can open it and read its files. `.env` is given to the container
+when it **starts** (`docker run --env-file .env`, or `env_file:` in compose).
+`.dockerignore` = `.gitignore` for `COPY`: keeps `.env`, `.venv`, `data/`, `tests/` out.
+
+### `0.0.0.0` vs `127.0.0.1` inside a container
+`127.0.0.1` inside a container = only that container, so the Arduino can't reach it.
+`fastapi run` listens on `0.0.0.0` (all network cards) by default; `fastapi dev` uses
+`127.0.0.1` → wrong for Docker. `-p 8000:8000` = laptop port → container port (we use 8000, spec §10).
+
+### Where the Dockerfile lives: the build context
+`docker build .` sends the `.` folder (the **build context**) to Docker. `COPY` can only
+see files inside it.
+
+Dockerfile in `weather-time-backend/` ✅ (spec §3):
+```
+weather_time_app/
+├── firmware_arduino/          ✗ Docker never sees this
+├── tools/                     ✗
+├── docs/                      ✗
+└── weather-time-backend/  ◄── docker build .   ("." = build context)
+    ├── Dockerfile
+    ├── .dockerignore
+    ├── pyproject.toml   ──┐
+    ├── uv.lock          ──┤── only these reach Docker
+    ├── app/             ──┘   → COPY app/ ./app/ works ✓
+    ├── tests/ .venv/ .env data/   ✗ removed by .dockerignore
+```
+
+Dockerfile in the project root ❌:
+```
+weather_time_app/      ◄── docker build .   (whole project = context)
+├── firmware_arduino/.pio/  (big!)  ─┐
+├── tools/ docs/                    ─┤── all sent to Docker
+└── weather-time-backend/.venv/ ... ─┘
+→ COPY app/ ./app/ fails: no app/ in the root
+→ long paths everywhere: COPY weather-time-backend/app ...
+```
+
+Rule: **one Dockerfile per deployable thing, next to its code.** Later, with a
+`frontend/`, each part gets its own Dockerfile and one root `docker-compose.yml`
+starts both:
+```
+weather_time_app/
+├── docker-compose.yml        ◄── starts both containers
+├── weather-time-backend/Dockerfile
+└── frontend/Dockerfile
+```
+
+### Cache in practice (my experiment)
+Changed a comment in `app/main.py` and rebuilt:
+```
+COPY uv              CACHED
+WORKDIR /app         CACHED
+COPY pyproject+lock  CACHED   ← setup files didn't change
+RUN uv sync          CACHED   ← 77 MB NOT reinstalled
+COPY app/            RUN AGAIN ← main.py is inside app/
+```
+Docker checksums the files of each `COPY`. One changed byte → that layer **and every layer
+after it** rebuild. Change `pyproject.toml` instead → `COPY pyproject`, `uv sync` and
+`COPY app/` all run again.
+
+### Where the image lives
+Not in my project folder. `docker build` sends the build context to the **Docker engine**
+(`dockerd`), which stores layers in `/var/lib/docker/overlay2/` (root-only). I use it by
+**name** (`-t weather-time-backend`):
+```bash
+docker images weather-time-backend    # list
+docker history weather-time-backend   # layers + sizes
+```
+My image: 250 MB total = ~120 MB Python base + 52 MB uv + 77 MB deps + **117 kB my code**.
+The CasaOS box has its own engine and storage → it needs its own copy of the image.
+
+### Old images pile up (dangling images)
+```
+build #1 → image A ◄── tag "latest"
+build #2 → image B ◄── tag moves here;  A becomes <none>:<none>  (dangling = trash)
+```
+Docker never deletes on its own. Clean up:
+```bash
+docker system df          # how much space Docker uses
+docker image prune        # delete only <none> images (safe)
+docker rmi <name>         # delete one image
+docker builder prune      # delete build cache
+docker system prune       # all of it + stopped containers
+```
+An image used by a container can't be removed until that container is gone.
+An image is a **build artifact** (like `.pio/`): deleting it never deletes my code.
+
+### Live reload in Docker (possible, but not needed here)
+A **bind mount** shows a laptop folder inside the container, so edits are seen live:
+```bash
+docker run --rm -p 8000:8000 --env-file .env -v "$PWD/app:/app/app" weather-time-backend \
+  uv run --no-sync fastapi dev app/main.py --host 0.0.0.0 --port 8000
+```
+Words after the image name **replace `CMD`**. `--host 0.0.0.0` needed (dev defaults to
+127.0.0.1). Compose version: `docker compose watch`.
+For this project: develop with `uv run fastapi dev`, use Docker to **package and ship**.
+Docker-for-dev pays off when the app needs a DB server, Redis, system libraries.
+
+### Going inside a container
+```bash
+docker run --rm --name wt -p 8000:8000 --env-file .env weather-time-backend
+docker exec -it wt bash                      # shell in the RUNNING container; exit = server keeps running
+docker run --rm -it weather-time-backend bash  # NEW container, bash replaces CMD (no server)
+```
+⚠ `env` inside shows `OWM_API_KEY` / `JWT_SECRET` — don't share that output.
+
+### No `.env` file inside, but it still works
+`--env-file .env` is read **on the laptop at start time** and turned into **environment
+variables** (in RAM, not a file). `Settings()` in `config.py` reads:
+1. real env vars (win) → 2. `.env` file if it exists (missing = skipped, no error) → 3. defaults.
+Laptop dev uses route 2, Docker uses route 1. Same code.
+`config.py` = code (in the image); `.env` = values (outside the image).
+**12-Factor, factor III: store config in the environment** → same image everywhere,
+only the env changes; no rebuild to change a key.
+
+### Fail fast (tested: image run WITHOUT `--env-file`)
+```
+/health          200   ← says "healthy"!
+/api/display     401   (empty new DB: no devices)
+/api/auth/token  401   (no admin; with one, empty JWT_SECRET → 500)
+```
+Missing secrets fall back to `""` defaults, so the server looks healthy but can't work.
+Better: a field **without a default** is required → server refuses to start with
+"Field required". (On the cleanup list; first decide how tests get values without `.env`.)
+
+### Compose + volumes (Lesson 7 step 2)
+- **Containers are disposable**: files written inside vanish when the container is removed.
+- **Volume** = a folder outside the container mounted at a path inside:
+```
+host: weather-time-backend/data/  ◄═══ volume ═══►  container: /app/data/
+        display.db ← really lives HERE                  (window onto host folder)
+```
+  New container, same `display.db`: admin, devices, cities survive updates.
+- **`docker-compose.yml`** = my `docker run` command written down (**infrastructure as
+  code**). CasaOS imports this file.
+- **`restart: unless-stopped`** → comes back after crash/reboot.
+- **`healthcheck`** → Docker calls `/health` regularly → `healthy` / `unhealthy`.
+  `python:3.12-slim` has no `curl` → use `python -c "import urllib.request; ..."`.
+```bash
+docker compose up -d --build   # build + start in background
+docker compose ps              # status (healthy?)
+docker compose logs -f         # follow log
+docker compose down            # stop + delete container (volume data stays)
+```
+
+## 34. Words to search later
 
 - **ASGI**, **routing**, **request validation**
 - **Pydantic**, **schema**, **lax mode** vs strict mode
@@ -1211,3 +1376,5 @@ tests/
 - **JWT**, **bearer token**, **refresh token**, **OAuth2 password flow**, **username enumeration**, **timing attack / side channel**, **break-glass**, **check-then-act race**, **defense in depth**
 - **signed vs encrypted**, **opaque token**, **whoami endpoint**, **stateless**, **allowlist**, **offline attack**, **session cookie**, **CSRF**, **safe methods**
 - **API key**, **soft delete**, **audit trail**, **feature flag**, **backward-compatible rollout**, **schema migration**, **make illegal states unrepresentable**
+- **Docker image vs container**, **Dockerfile layers / layer caching**, **build context**, **.dockerignore**, **bind address 0.0.0.0**, **port mapping**, **monorepo with multiple Dockerfiles**
+- **dangling image**, **docker system prune**, **bind mount vs volume**, **docker exec**, **12-Factor config**, **fail fast / validate config at startup**, **infrastructure as code**, **restart policy**, **healthcheck**, **ephemeral container**

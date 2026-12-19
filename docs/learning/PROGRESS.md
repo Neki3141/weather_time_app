@@ -29,7 +29,20 @@ Run `/lesson` in Claude Code to continue. Spec: `docs/superpowers/specs/2026-12-
 
 Structure review 2026-12-19: B+. Owner keeps the structure as is (all routes in `main.py`); refactor ideas (APIRouter, `WeatherUnavailable`) parked. Must fix in Lesson 7: `db.py` creates `data/` relative to the working dir, not from `DATABASE_URL`.
 
-**Now: Lesson 7, deploy to CasaOS.**
+**Lesson 7 done 2026-12-19.** Server runs on CasaOS (port 8000, `./data` volume, `restart: unless-stopped`,
+healthcheck); admin created inside the container; Arduino points at the box; survives a reboot (owner-confirmed).
+Docker notes: `NOTES.md` §33. Docker files not committed yet on `docker_build`.
+
+**Next:** the real frontend (`frontend/`), starting with a design session + its own spec.
+
+Cleanup for later:
+- [ ] **Fail fast on missing secrets:** `owm_api_key` / `jwt_secret` in `config.py` have `""` defaults, so the
+  container starts "healthy" without `--env-file` (tested: `/health` 200, display 401). Make them required
+  (no default), but first decide how tests get values on a fresh clone without `.env`.
+- [x] `.dockerignore`: add `tests/`
+- [ ] Least privilege: run the container as a non-root user (`USER` in Dockerfile; mind `data/` volume ownership).
+  Lock down the DB on the host: `data/` 700, `display.db` 600 (now `-rw-r--r--`, readable by every host user).
+- [ ] Port leftovers still saying 8080: `secrets.example.h`, `CLAUDE.md` dev command, `tools/fake_server.py` default
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.
@@ -100,10 +113,10 @@ Concepts: serving static files, fetch() with a Bearer token, CORS (and why you d
 
 ## Lesson 7 — Deploy to CasaOS
 Concepts: Docker images, volumes, env files, healthchecks, fixed LAN IP.
-- [ ] `Dockerfile` and `docker-compose.yml`
-- [ ] Run on CasaOS with data on a volume; create admin inside the container
-- [ ] Point firmware at the CasaOS IP
-**Done when:** you reboot the CasaOS box and everything comes back by itself.
+- [x] `Dockerfile` and `docker-compose.yaml` (tested on the laptop: build, compose, volume survives `down`→`up`)
+- [x] Run on CasaOS with data on a volume; create admin inside the container
+- [x] Point firmware at the CasaOS IP
+**Done when:** you reboot the CasaOS box and everything comes back by itself. ✅ 2026-12-19
 
 ---
 
