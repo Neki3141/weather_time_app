@@ -7,6 +7,7 @@
 
 Needs ``OWM_API_KEY`` in ``.env``. Tests mock OWM with respx; they never call it.
 """
+import asyncio
 import httpx
 from fastapi import HTTPException
 from app.config import settings
@@ -141,12 +142,17 @@ async def fetch_weather(lat: float, lon: float) -> dict:
         Contract v1 weather fields, see ``to_contract``.
 
     Raises:
-        HTTPException: 502 "weather fetch failed" if OWM can't be reached, times out
-            (5 s), or answers with a status other than 200. Logged at error level.
+        HTTPException: 502 "weather fetch failed" if OWM can't be reached, takes longer
+            than ``OWM_TIMEOUT_SECONDS`` in total, or answers with a status other than
+            200. Logged at warning level.
         KeyError: If OWM answers 200 with JSON that lacks an expected field.
 
     Note:
         ``units=metric`` makes OWM send °C; without it you get Kelvin (7 °C -> 280).
+
+        httpx's own ``timeout`` counts each phase (connect, read, ...) separately, so a
+        call can last longer than it. ``asyncio.timeout`` is a hard limit on the total,
+        which the Arduino's 3 s budget needs (see ``Settings.owm_timeout_seconds``).
     """
     params = {
         "lat": lat,
@@ -154,10 +160,13 @@ async def fetch_weather(lat: float, lon: float) -> dict:
         "units": "metric",
         "appid": settings.owm_api_key
     }
-    async with httpx.AsyncClient(timeout=5) as client:
+    timeout = settings.owm_timeout_seconds
+    async with httpx.AsyncClient(timeout=timeout) as client:
         try:
-            r = await client.get(WEATHER_URL, params=params)
-        except httpx.HTTPError:
+            # Hard total limit: when it runs out, the request is cancelled → TimeoutError.
+            async with asyncio.timeout(timeout):
+                r = await client.get(WEATHER_URL, params=params)
+        except (httpx.HTTPError, TimeoutError):   # TimeoutError is NOT an httpx.HTTPError
             logger.warning("fetch_weather: OWM request failed for lat=%s, lon=%s", lat, lon)
             raise HTTPException(status_code=502, detail="weather fetch failed")
         if r.status_code != 200:

@@ -23,6 +23,8 @@ class Settings(BaseSettings):
         device_auth_required: True: GET /api/display needs a valid ``X-Device-Key``
             (or an admin JWT). False: migration mode, unknown callers are let in too.
         jwt_expire_minutes: Lifetime of a login token, in minutes. Default 60.
+        owm_timeout_seconds: Hard total limit for one OWM weather call, in seconds.
+            Default 2.0, below the Arduino's 3 s request timeout.
         owm_api_key: OpenWeatherMap API key. Secret. Required, not empty.
         jwt_secret: Key that signs login tokens (HS256). Secret; anyone who knows it can
             forge an admin token. Required, at least 32 characters.
@@ -44,6 +46,9 @@ class Settings(BaseSettings):
     weather_cache_seconds: int = 600
     device_auth_required: bool = True
     jwt_expire_minutes: int = 60
+    # Timeout budget: total wait for OWM per call. Must stay well under the Arduino's
+    # HTTP_TIMEOUT_MS (3000 ms, firmware_arduino/include/config.h), or stale data arrives too late.
+    owm_timeout_seconds: float = 2.0
     # No default = required: if missing, Settings() raises at startup (fail fast).
     # min_length also rejects an empty value like "JWT_SECRET=" in .env.
     owm_api_key: str = Field(min_length=1)

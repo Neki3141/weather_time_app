@@ -40,13 +40,17 @@ Cleanup for later:
   (`min_length` 1 / 32), `hide_input_in_errors=True`; conftest sets fake secrets; `tests/test_config.py` (63 tests,
   also pass with secrets blanked). ⚠ Box's `.env` needs `JWT_SECRET` ≥ 32 chars before redeploying.
 - [x] `.dockerignore`: add `tests/`
-- [ ] Least privilege: run the container as a non-root user (`USER` in Dockerfile; mind `data/` volume ownership).
-  Lock down the DB on the host: `data/` 700, `display.db` 600 (now `-rw-r--r--`, readable by every host user).
+- [x] Least privilege on the laptop (2026-12-19): `USER app` (uid 1000) in Dockerfile — code read-only, `data/`
+  writable; laptop `data/` 700, `display.db` 600. Notes §33.
+- [ ] **On the box before redeploying:** `ls -ln data` → `sudo chown -R 1000:1000 data` if owner is 0, then
+  `chmod 700 data && chmod 600 data/display.db`; `JWT_SECRET` ≥ 32 chars; then `git pull` + `up -d --build`.
 - [x] Port leftovers 8080 → 8000: `secrets.example.h`, `CLAUDE.md`, `tools/fake_server.py` default, backend `README.md`
 - [x] `weather.py` logs: `%s` args instead of f-strings; OWM request failures = `warning`
 - [x] Login: one `bad_login` exception instead of two copies
-- [ ] **OWM timeout (real bug, from Lesson 3):** httpx waits 5 s per place, Arduino only 3 s (`HTTP_TIMEOUT_MS`)
-  → a hanging OWM gives NO DATA instead of stale weather. Fix idea: shorter timeout or fetch places in parallel.
+- [x] **OWM timeout (real bug, from Lesson 3)** (2026-12-19, written by Claude on request): `OWM_TIMEOUT_SECONDS=2.0`
+  setting + `asyncio.timeout` hard limit in `fetch_weather`; `get_display` fetches places with `asyncio.gather`.
+  3 tests (stale in < 3 s, fast 503, two places in parallel); 66 tests. Optional: test that reads firmware
+  `HTTP_TIMEOUT_MS` and checks the budget.
 
 ## Lesson 0 — Tooling and your first endpoint
 Concepts: what an HTTP server is, request/response, ASGI, uv, virtual envs.

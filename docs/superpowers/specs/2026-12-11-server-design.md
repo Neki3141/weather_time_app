@@ -179,6 +179,7 @@ Two separate kinds of caller, two mechanisms:
 | `JWT_EXPIRE_MINUTES` | `60` | |
 | `DATABASE_URL` | `sqlite:///./data/display.db` | volume-mounted in Docker |
 | `WEATHER_CACHE_SECONDS` | `600` | |
+| `OWM_TIMEOUT_SECONDS` | `2.0` | hard total per OWM call; must stay under the Arduino's 3 s `HTTP_TIMEOUT_MS` |
 | `DEVICE_AUTH_REQUIRED` | `true` | |
 
 ## 9. Testing

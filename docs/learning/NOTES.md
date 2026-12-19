@@ -1339,6 +1339,79 @@ docker compose logs -f         # follow log
 docker compose down            # stop + delete container (volume data stays)
 ```
 
+### Least privilege: run the container as a non-root user
+Before, the server ran as **root** in the container. If a bug in a route ever let an attacker run
+code (RCE), they'd *be* root. Two lines in the Dockerfile, **after** `COPY app/`, before `CMD`:
+```dockerfile
+RUN useradd --create-home --uid 1000 app   # a normal user, uid 1000
+USER app                                   # everything after (incl. CMD) runs as app
+```
+Files copied before `USER` belong to root → `app` can read the code but not change it.
+
+Tested, same actions as each user:
+
+| Inside the container | as `app` | as `root` |
+|---|---|---|
+| change code (`/app/app/main.py`) | ✗ | ✓ |
+| read `/etc/shadow` | ✗ | ✓ |
+| install tools (`/usr/bin`) | ✗ | ✓ |
+| write the database (`/app/data`) | ✓ | ✓ |
+| new file in `data/` → owner on the host | 1000 = me | 0 = root (I'd need sudo to edit it) |
+
+- Root in a container is **not** host root (fenced off by **Linux namespaces**), but one step closer:
+  a container-escape bug needs root inside. Non-root = one more fence (**defense in depth**).
+- Linux compares **numbers, not names**: `kien` on the host and `app` in the container are both
+  uid 1000, so `app` can write my `data/` folder.
+- ⚠ **Volume ownership trap:** a non-root user can only write a folder it owns. Tested with a
+  root-owned `data/` → container crashed: `sqlite3.OperationalError: unable to open database file`.
+  On a fresh clone Docker creates the missing `data/` **as root** → fix before redeploying:
+  ```bash
+  ls -ln data                    # -n = numbers; 0 = root
+  sudo chown -R 1000:1000 data
+  ```
+- **Lock the DB on the host** so other host users can't copy password/key hashes:
+  ```bash
+  chmod 700 data              # only the owner can enter the folder
+  chmod 600 data/display.db   # only the owner can read/write the file
+  ```
+
+### Three kinds of "user" (don't mix them up)
+```
+HOST         Linux user "kien" (uid 1000)   → password / SSH login
+CONTAINER    Linux user "app"  (uid 1000)   → no password, only via docker exec; runs uvicorn
+MY APP       admin "kien" (row in display.db) → web login (Argon2 + JWT)
+```
+
+### Shell in the container: as app or as root
+`app` has no password: you don't log in, you **enter** with `exec` (default = the image's `USER`).
+```bash
+# from weather-time-backend/ (uses the SERVICE name from docker-compose.yaml)
+docker compose exec backend bash            # shell as app   (prompt app@...:/app$)
+docker compose exec -u root backend bash    # shell as root  (prompt root@...:/app#)
+
+# from anywhere (uses the CONTAINER name; find it with docker ps)
+docker exec -it weather-time-backend-backend-1 bash
+docker exec -it -u root weather-time-backend-backend-1 bash
+```
+- `-u root` needs no password: whoever controls Docker on the host is already all-powerful
+  (**docker group = root**). Non-root protects against code *inside* the server, not against me.
+- Use `app` for looking around and `create-admin` (keeps `display.db` owned by uid 1000);
+  `-u root` only for a moment (e.g. `apt install sqlite3`).
+- Anything changed inside the container (even as root) is gone after `up --build` / `down`;
+  real changes belong in the Dockerfile.
+- Container name = `<project>-<service>-<n>`: project = folder name (`weather-time-backend`),
+  service = `backend` (yaml), `1` = first copy.
+
+| | `docker exec -it <name> bash` | `docker compose exec backend bash` |
+|---|---|---|
+| refers to | container name / ID | service name |
+| works from | any folder | folder with `docker-compose.yaml` |
+| `-it` | must type it | default |
+| containers not started by compose | ✓ | ✗ |
+
+Shortcuts (`~/.bashrc`): `alias wtsh='docker compose exec backend bash'`,
+`alias wtroot='docker compose exec -u root backend bash'`.
+
 ## 34. Words to search later
 
 - **ASGI**, **routing**, **request validation**
@@ -1378,3 +1451,4 @@ docker compose down            # stop + delete container (volume data stays)
 - **API key**, **soft delete**, **audit trail**, **feature flag**, **backward-compatible rollout**, **schema migration**, **make illegal states unrepresentable**
 - **Docker image vs container**, **Dockerfile layers / layer caching**, **build context**, **.dockerignore**, **bind address 0.0.0.0**, **port mapping**, **monorepo with multiple Dockerfiles**
 - **dangling image**, **docker system prune**, **bind mount vs volume**, **docker exec**, **12-Factor config**, **fail fast / validate config at startup**, **infrastructure as code**, **restart policy**, **healthcheck**, **ephemeral container**
+- **least privilege**, **non-root container / USER**, **uid/gid**, **Linux namespaces**, **container escape**, **docker group = root**, **chown / chmod 700 600**

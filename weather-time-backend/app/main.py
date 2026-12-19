@@ -10,6 +10,7 @@ Routes, by group:
 
 Run: ``uv run fastapi dev app/main.py --port 8080``; interactive docs at ``/docs``.
 """
+import asyncio
 import time
 from fastapi import FastAPI, Path, Query, Response, HTTPException, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -228,15 +229,19 @@ async def get_display(session: SessionDep, current_device: CurrentDevice):      
             has no weather at all (OpenWeatherMap down and nothing cached).
 
     \f
-    Async because it awaits the network (OpenWeatherMap). Places are fetched one after
-    the other, each through the weather cache. The response is serialised by hand with
+    Async because it awaits the network (OpenWeatherMap). Places are fetched at the
+    same time (``asyncio.gather``), each through the weather cache, so the total wait is
+    one ``OWM_TIMEOUT_SECONDS``, not one per place. The response is serialised by hand with
     ``model_dump_json`` for compact JSON; changing its fields breaks the firmware.
     """
     settings = get_settings(session=session)
     rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
     if not rows:
         raise HTTPException(status_code=503, detail="no places configured")
-    places = [Place(city=row.label, **(await get_weather(row.lat, row.lon))) for row in rows]
+    # Fetch all places at the same time: the waits overlap instead of adding up, so even
+    # with OWM hanging the reply fits the Arduino's 3 s. gather keeps the order of `rows`.
+    weathers = await asyncio.gather(*(get_weather(row.lat, row.lon) for row in rows))
+    places = [Place(city=row.label, **weather) for row, weather in zip(rows, weathers)]
     payload = DisplayPayload(
         v=1,
         layout=settings.layout,

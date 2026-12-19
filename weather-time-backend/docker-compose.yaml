@@ -3,26 +3,18 @@ services:
     build: .                      # build from the Dockerfile in this folder
     image: weather-time-backend   # name the image it builds
 
-    # TODO 1: ports — laptop:container (spec §10)
     ports:
       - "8000:8000"
 
-    # TODO 2: env_file — the file Docker turns into env vars
     env_file:
       - .env
 
-    # TODO 3: volumes — ./data on the host → /app/data in the container
     volumes:
       - ./data:/app/data
 
-    # TODO 4: restart policy so it comes back after a reboot
     restart: unless-stopped
 
     healthcheck:
-      # TODO 5: the test command, as a list: ["CMD", "...", ...]
-      #   ⚠ python:3.12-slim has NO curl. But it has python...
-      #   hint: python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
-      #   (if /health fails, urlopen raises → exit code 1 → unhealthy)
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 5s
