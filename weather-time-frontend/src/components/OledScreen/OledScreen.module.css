@@ -1,0 +1,120 @@
+/*
+ * The clock screen as a normal card, arranged like the OLED (firmware Pixel design.md).
+ * Site theme colours only (var(--…)), so it follows light/dark mode.
+ */
+.screen {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;   /* digits all the same width → the time doesn't jump */
+}
+
+.upper {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* ---------- layout 1: one place, full width ---------- */
+.full {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.header,
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0.85rem;
+}
+
+.header {
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.footer {
+  border-top: 1px solid var(--border);
+}
+
+.body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.85rem;
+}
+
+.bigTime {
+  font-size: clamp(2.8rem, 14vw, 4.5rem);
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* icon with the temperature under it, on the right (like the OLED) */
+.side {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+}
+
+.bigIcon {
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.temp {
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---------- layout 2: two columns ---------- */
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.column {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.6rem 0.75rem;
+  min-width: 0;   /* let long city names wrap instead of pushing the grid wider */
+}
+
+.column + .column {
+  border-left: 1px solid var(--border);
+}
+
+.columnHeader {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.columnTime {
+  font-size: clamp(1.8rem, 9vw, 2.6rem);
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.1;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.weather {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.smallIcon {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.empty {
+  padding: 1rem;
+  color: var(--muted);
+}

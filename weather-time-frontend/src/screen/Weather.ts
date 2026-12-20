@@ -27,3 +27,13 @@ export function formatTemp(t: number): string {
   const c = Math.min(999, Math.max(-99, Math.round(t)))
   return c > 0 && c < 10 ? `+${c}` : String(c)
 }
+
+const EMOJI: Record<IconId, string> = {
+  sun: '☀️', moon: '🌙', partlyCloudy: '⛅', cloud: '☁️', drizzle: '🌦️',
+  rain: '🌧️', storm: '⛈️', snow: '❄️', fog: '🌫️', unknown: '❓',
+}
+
+/** The emoji the web preview shows for an icon (the OLED draws bitmaps instead). */
+export function iconEmoji(id: IconId): string {
+  return EMOJI[id]
+}

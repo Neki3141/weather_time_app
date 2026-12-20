@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { formatTemp, iconFor } from './Weather'
+import { formatTemp, iconEmoji, iconFor, type IconId } from './Weather'
 
 describe('iconFor (port of firmware Weather::icon)', () => {
   test.each([
@@ -31,5 +31,12 @@ describe('formatTemp', () => {
     [1500, '999'],
   ])('%d → %s', (t, text) => {
     expect(formatTemp(t)).toBe(text)
+  })
+})
+
+describe('iconEmoji', () => {
+  test('every icon has an emoji', () => {
+    const all: IconId[] = ['sun', 'moon', 'partlyCloudy', 'cloud', 'drizzle', 'rain', 'storm', 'snow', 'fog', 'unknown']
+    expect(all.map(iconEmoji)).toEqual(['☀️', '🌙', '⛅', '☁️', '🌦️', '🌧️', '⛈️', '❄️', '🌫️', '❓'])
   })
 })

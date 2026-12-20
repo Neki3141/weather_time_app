@@ -3,6 +3,7 @@ import { useServices } from '../../app/ServicesContext'
 import type { PlaceRow, Settings } from '../../api/types'
 import Card from '../../components/Card/Card'
 import CitySearch from '../../components/CitySearch/CitySearch'
+import DisplayPanel from '../../components/DisplayPanel/DisplayPanel'
 import HealthBadge from '../../components/HealthBadge/HealthBadge'
 import PlacesList from '../../components/PlacesList/PlacesList'
 import SettingsForm from '../../components/SettingsForm/SettingsForm'
@@ -61,7 +62,7 @@ export default function DashboardPage() {
       </Card>
 
       <Card title="Preview">
-        <p className="muted">The clock preview goes here.</p>
+        <DisplayPanel />
       </Card>
     </main>
   )

@@ -43,23 +43,18 @@ src/
   routing/
     Router.ts              /login and /dashboard, no extra library
     routes.ts              resolveRoute(): where should this path + login state go?
-  oled/                    the Display preview (look-alike, not pixel-exact)
+  screen/                  what the clock screen shows — pure logic, tested (was oled/)
     LocalTime.ts           utc + tz → "07:05", "WED 09 DEC"
-    Weather.ts             icon code → which icon; temperature text
+    Weather.ts             icon code → which icon (+ emoji); temperature text
     Schedule.ts            which place(s) to show; rotate limit like the firmware
-    OledCanvas.ts          128×64 canvas, scaled up; yellow top, blue bottom
-    Layout.ts              abstract class: draw(canvas, views) + shared helpers
-    OnePlaceLayout.ts      layout 1 (one place, big time)
-    TwoPlaceLayout.ts      layout 2 (two columns)
-    Icons.ts               simple weather icon shapes
-    DisplayPreview.ts      owns canvas + layouts; draw(payload) = one snapshot per button press
+    ScreenBuilder.ts       payload → ScreenModel: every text ready to show (tested)
   hooks/useObservable.ts   connects an Observable class to React re-renders
   pages/                   one folder per page:   LoginPage/LoginPage.tsx (+ .module.css)
                                                   DashboardPage/DashboardPage.tsx
   components/              one folder per component, styles next to it:
                              Card/Card.tsx + Card.module.css
                              HealthBadge/, UserBar/, SettingsForm/, PlacesList/,
-                             CitySearch/, DisplayPanel/
+                             CitySearch/, DisplayPanel/, OledScreen/ (OledScreen, PlaceFull, PlaceColumn)
   styles/app.css           GLOBAL only: colours, dark mode, body, inputs, buttons, helpers
 ```
 
@@ -553,7 +548,7 @@ it only answers "is the server up?".
 src/
 ├── styles/app.css            GLOBAL only: colour tokens, dark mode, body, inputs, buttons,
 │                             helpers used everywhere (.row .stack .muted .error .ok)
-├── api/ auth/ routing/ services/ oled/   logic classes — no UI, no CSS
+├── api/ auth/ routing/ services/ screen/   logic classes — no UI, no CSS
 ├── components/
 │   ├── Card/         Card.tsx + Card.module.css
 │   ├── HealthBadge/  HealthBadge.tsx + HealthBadge.module.css
@@ -720,3 +715,119 @@ remove; remove last → "Cannot delete the last place".
  app/AppServices.ts                      + places = new PlacesService(api)
 ```
 After Task 6 the dashboard does everything the old admin page did.
+
+## 11. Task 7: the preview's logic (pure, tested — no drawing)
+
+Before drawing, the preview answers three questions from the `/api/display` JSON:
+```
+ /api/display {"layout":1,"rotate":8,"utc":…,"places":[{"city":"AMSTERDAM","tz":3600,"temp":7,"icon":"04d",…}]}
+   ├─▶ Schedule.chooseView(payload, utc)   WHICH place(s)?  → layout 1, place [0]
+   ├─▶ LocalTime.fromUtc(utc, tz)          WHAT TIME there? → "08:00", "SUN 20 DEC"
+   └─▶ Weather.iconFor("04d","CLOUDY")     WHICH ICON?      → 'cloud'
+       Weather.formatTemp(7)               TEMP TEXT?       → "+7"
+```
+All three are ports of the firmware, so the preview follows the Arduino's rules.
+
+- **LocalTime** (firmware `lib/core/clock/LocalTime`): `utc 0 + tz 3600 → "01:00" "THU 01 JAN"`;
+  `tz -3600 → "23:00" "WED 31 DEC"` (rolls back a day). No year, like the OLED.
+  Uses `getUTC*()` because we already added the offset ourselves — `getHours()` would add
+  the laptop's own time zone on top.
+- **Weather** (firmware `Weather.cpp`): `01d sun · 01n moon · 02 partlyCloudy · 03/04 cloud ·
+  09+DRIZZLE drizzle · 09/10 rain · 11 storm · 13 snow · 50 fog · else unknown`;
+  `7 → "+7"`, `-150 → "-99"`.
+- **Schedule**: layout 2 + 2 places → both; layout 2 + 1 place → layout 1;
+  layout 1 + 2 places → `floor(utc / rotate) % 2` by SERVER time, so the snapshot shows the
+  place the real clock shows at that second. `rotate` clamped 3..60 like the firmware.
+
+**Why logic is separate from drawing:** pure functions (data in → data out) are tested in
+milliseconds; the canvas (Task 8) is checked by eye. If the preview is wrong, the tests say
+whether logic or drawing is to blame. Term: **separating pure logic from side effects**.
+
+Files: `screen/LocalTime.ts`, `screen/Weather.ts`, `screen/Schedule.ts` (+ 27 tests).
+
+### Are test files sent to the browser? No.
+
+`vite build` starts at `main.tsx` and follows `import`s. Nothing in the app imports a
+`.test.ts` file, so tests never reach `dist/`:
+```
+ main.tsx ─▶ App ─▶ pages ─▶ components ─▶ services ─▶ ApiClient   ✓ in dist/assets/index-….js
+ ApiClient.test.ts ─▶ fakeFetch, vitest        ✗ nobody in the app imports it → not shipped
+```
+```
+ dist/  (what a server sends)   index.html 0.5 kB · index-….css 3 kB · index-….js 229 kB (72 kB zipped)
+```
+| Thing | Why not shipped |
+|---|---|
+| `*.test.ts` | only vitest reads them (`include` in vite.config.ts) |
+| `src/testing/` | only tests import it |
+| `vitest` | a devDependency (like pytest in the backend's dev group) |
+
+Checked: built, grepped `dist/` for `vitest`, `MemoryStore`, `fakeFetch`, test names → none.
+Exception: `npm run dev` serves any `src/` file on request, but only on your own machine.
+Term: **bundling / tree-shaking** — unused code falls off the tree.
+
+
+## 12. Task 8: the Display preview — and where its code lives
+
+**Decision (2026-12-20):** no pixel canvas. A normal card in the site theme (light/dark),
+arranged like the OLED, emoji for the weather. Snapshot: one fetch per button press.
+```
+ Layout 1                                   Layout 2
+┌───────────────────────────────────┐     ┌────────────────┬────────────────┐
+│ AMSTERDAM              SUN 20 DEC │     │ AMSTERDAM      │ HANOI          │
+├───────────────────────────────────┤     │ SUN 20 DEC     │ MON 21 DEC     │
+│ 21:17                      ☁️     │     │     21:17      │     03:17      │
+│                           +7°C    │     │ ────────────── │ ────────────── │
+├───────────────────────────────────┤     │ ☁️ +7°         │ 🌙 14°         │
+│ CLOUDY       H 8° · L 7° · HUM 97%│     │    CLOUDY      │    CLEAR       │
+└───────────────────────────────────┘     └────────────────┴────────────────┘
+```
+
+**Flow: logic class → model → UI**
+```
+ [Display] → DisplayPanel → display.get() → GET /api/display   (one fetch)
+               │
+               ▼
+ ScreenBuilder.build(payload)            LOGIC (pure class, tested)
+   ├─ Schedule.chooseView   which place(s); layout 2 + 1 place → layout 1
+   ├─ LocalTime             "21:17", "SUN 20 DEC"
+   └─ Weather               "04d" → cloud → ☁️ ;  7 → "+7°"
+               │
+               ▼ ScreenModel { layout, places: [{ city, date, time, icon, temp, status, details }] }
+ <OledScreen screen={…}/>                UI (HTML + CSS Module, no logic)
+   ├─ layout 1 → <PlaceFull/>            arranged like OnePlaceLayout.cpp
+   └─ layout 2 → <PlaceColumn/> ×2       arranged like TwoPlaceLayout.cpp
+```
+The whole screen content is tested (e.g. layout 1 Amsterdam → "+7°", "☁️",
+"H 9° · L 3° · HUM 82%") — a canvas could only be checked by eye.
+Term: **view model** (ScreenModel = data shaped exactly for one view).
+
+**Where the code lives: logic vs UI**
+```
+ src/screen/                  ← LOGIC: plain TS, no React/JSX/CSS (renamed from oled/)
+   LocalTime.ts  Weather.ts  Schedule.ts  ScreenBuilder.ts   (+ tests)
+ src/components/OledScreen/   ← UI: React + CSS, no logic
+   OledScreen.tsx  PlaceFull.tsx  PlaceColumn.tsx  OledScreen.module.css
+ src/components/DisplayPanel/ ← UI: the button, calls DisplayService + ScreenBuilder
+```
+- `components/` = things you can SEE (component + its styles).
+- logic folders (`api/ auth/ routing/ services/ screen/`) = things that COMPUTE.
+- Logic doesn't go in `components/`: it would mix tested pure code with UI code.
+- `oled/` was renamed `screen/` once it stopped drawing OLED pixels — names should say
+  what the code does now.
+
+**Two company-style ways to organise folders**
+```
+ Layer folders (this app)                 Feature folders (big apps, many teams)
+ src/api/ auth/ services/ screen/         src/features/display/
+ src/components/…  src/pages/…              ├── logic/ (LocalTime, ScreenBuilder …)
+                                            ├── DisplayService.ts
+                                            ├── DisplayPanel/
+                                            └── OledScreen/
+```
+| | Layer folders | Feature folders |
+|---|---|---|
+| all code of one feature | spread over a few folders | one folder ✓ |
+| all services / all logic | one folder ✓ | spread over features |
+| fits | small/medium apps | big apps, each team owns a feature |
+Search: *feature-based folder structure*, *feature-sliced design*.

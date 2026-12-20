@@ -5,6 +5,7 @@ import { Router } from '../routing/Router'
 import { HealthService } from '../services/HealthService'
 import { SettingsService } from '../services/SettingsService'
 import { PlacesService } from '../services/PlacesService'
+import { DisplayService } from '../services/DisplayService'
 
 /**
  * Builds every service once and wires them together.
@@ -20,4 +21,5 @@ export class AppServices {
   readonly health = new HealthService()
   readonly settings = new SettingsService(this.api)
   readonly places = new PlacesService(this.api)
+  readonly display = new DisplayService(this.api)
 }

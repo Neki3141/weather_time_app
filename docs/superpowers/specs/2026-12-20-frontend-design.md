@@ -58,7 +58,8 @@ OOP style
 
 Preview fidelity
 - A. Pixel-exact (ported fonts + icon bitmaps). Rejected by the owner.
-- **B. Look-alike canvas.** *Chosen.*
+- B. Look-alike canvas. Chosen first, then replaced (owner, 2026-12-20).
+- **C. Normal HTML card arranged like the OLED, site theme, emoji icons.** *Chosen.*
 
 Routing
 - **A small `Router` class on the History API** (two routes), with no new dependency. *Chosen.*
@@ -81,17 +82,10 @@ weather-time-frontend/src/
     HealthService.ts          check() → boolean
   routing/
     Router.ts                 class Router — path, navigate(path), subscribe(fn); popstate
-  oled/
-    OledCanvas.ts             class OledCanvas — 128×64 logical canvas, scaled up:
-                              clear(), text(str, x, y, size), line(), rect(), textWidth()
-    Layout.ts                 abstract class Layout { abstract draw(c, frame) } + shared helpers
-    OnePlaceLayout.ts         extends Layout — layout 1 positions
-    TwoPlaceLayout.ts         extends Layout — layout 2 positions
-    Icons.ts                  class Icons — simple shapes per IconId (sun, moon, cloud, …)
+  screen/                     (was oled/) what the clock screen shows — pure logic
+    ScreenBuilder.ts          class ScreenBuilder — payload → ScreenModel (all texts ready)
     Weather.ts                iconFor(code, status) → IconId (port of Weather::icon), formatTemp()
     LocalTime.ts              utc + tz offset → "HH:MM", "WED 09 DEC 2026" / "WED 09 DEC"
-    DisplayPreview.ts         class DisplayPreview — owns the canvas + layouts;
-                              draw(payload) draws one snapshot frame
   hooks/
     useService.ts             small helpers that connect class state to React (subscribe/rerender)
   pages/
@@ -99,7 +93,8 @@ weather-time-frontend/src/
     DashboardPage.tsx         composes the sections below
   components/
     HealthBadge.tsx  SettingsForm.tsx  PlacesList.tsx  CitySearch.tsx
-    DisplayPanel.tsx          the Display button + <canvas>; drives DisplayPreview
+    DisplayPanel/             the Display button; ScreenBuilder → <OledScreen>
+    OledScreen/               OledScreen, PlaceFull (layout 1), PlaceColumn (layout 2) + CSS Module
   styles/app.css
 ```
 
@@ -136,12 +131,13 @@ token → `/login`. After login → `/dashboard`. Logout → `/login`. Unknown p
   firmware (`WeatherClockApp.cpp:62`, `:84-91`).
 - The preview clamps `rotate` to 3..60 like the firmware (`DisplayData.cpp:33`), not the
   server's 2..60. (`poll` is not used by the snapshot.)
-- The look follows `Pixel design.md`. Rows 0–15 are yellow and rows 16–63 are blue on
-  black (the two-colour module). The canvas is scaled up (e.g. ×4) with smoothing off.
-  Text is a monospace canvas font sized to fit the same boxes: the big time in layout 1,
-  the 18 px-tall time in layout 2, small text for city/date/status. Lines are at the same y
-  values (13, 51 in layout 1; divider at x 63, rule at y 42 in layout 2).
-- On fetch error the panel shows the message under the canvas and keeps the last drawing.
+- **Look (owner decision 2026-12-20, replaces the pixel canvas):** a normal card in the site
+  theme (light/dark), arranged like the OLED — layout 1: city · date / big time · emoji icon
+  with temperature under it / status · H/L/HUM; layout 2: two columns with city, date, time,
+  rule, icon + temperature + status. Weather icons are emoji. No canvas, no pixel fonts.
+- `ScreenBuilder` (pure class, tested) turns the payload into a `ScreenModel` with every text
+  ready; React components (`OledScreen`, `PlaceFull`, `PlaceColumn`) only show it.
+- On fetch error the panel shows the message and keeps the last snapshot.
 - Burn-in shift is **not** simulated.
 
 **Look.** Plain CSS. It stays close to the sample (simple, readable on a phone, max ~34 rem
@@ -172,15 +168,15 @@ comes at that point.
 4. **Dashboard shell:** `HealthBadge`, user + logout, section cards. → the page frame.
 5. **Settings:** `SettingsService` + `SettingsForm`. → change layout and see the Arduino switch.
 6. **Places:** `PlacesService` + `PlacesList` + `CitySearch`. → full parity with the sample page.
-7. **Display preview, inside out:** `LocalTime` + `Weather` (+ tests) → `OledCanvas` →
-   `Layout` + `OnePlaceLayout` → `TwoPlaceLayout` → `Icons` → `DisplayPreview` → `DisplayPanel`.
+7. **Display preview, inside out:** `LocalTime` + `Weather` (+ tests) → `ScreenBuilder` (+ tests) →
+   `OledScreen` (`PlaceFull`, `PlaceColumn`) → `DisplayPanel`.
    *Why last:* it is the only new feature and depends on all the data above.
 8. **Polish:** styles, phone width, lint, build.
 
 ## 8. Left to the builder
 
 - Exact CSS, colours other than the OLED yellow/blue, and the icon shapes.
-- Canvas font sizes and small position tweaks, as long as it reads like the real screen.
+- Font sizes and spacing of the preview card, as long as the arrangement matches the OLED.
 - How `useService` connects classes to React (`useSyncExternalStore` is fine).
 
 ## 9. Owner decisions (2026-12-20)
