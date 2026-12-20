@@ -90,8 +90,8 @@ weather-time-frontend/src/
     Icons.ts                  class Icons — simple shapes per IconId (sun, moon, cloud, …)
     Weather.ts                iconFor(code, status) → IconId (port of Weather::icon), formatTemp()
     LocalTime.ts              utc + tz offset → "HH:MM", "WED 09 DEC 2026" / "WED 09 DEC"
-    DisplayPreview.ts         class DisplayPreview — owns the canvas + layouts; setData(payload);
-                              tick() each second; rotation for layout 1 with 2 places
+    DisplayPreview.ts         class DisplayPreview — owns the canvas + layouts;
+                              draw(payload) draws one snapshot frame
   hooks/
     useService.ts             small helpers that connect class state to React (subscribe/rerender)
   pages/
@@ -126,16 +126,16 @@ token → `/login`. After login → `/dashboard`. Logout → `/login`. Unknown p
   optional, max 16 chars, and defaults to the city name; `query` = the last search text.
 - City names are rendered as React text, never as HTML.
 
-**Display button** opens a panel with the canvas; pressing it again closes it.
-- On open, and then every `poll` seconds while open: `GET /api/display`.
-- The clock ticks once a second on the browser side from `utc` (corrected for the time
-  between fetch and now) + each place's `tz`, like the device's `DeviceClock`.
-- `layout` 1 with 2 places rotates like the firmware: the place index is
-  `floor(utc / rotate) % count` from the ticking utc (`DisplayData.cpp:49-50`), not a local timer.
+**Display button** — a **snapshot**, not a live view (owner decision 2026-12-20):
+- Each press does ONE `GET /api/display` and draws ONE frame from it. No polling, no
+  per-second redraw, no timers. Pressing the button again fetches fresh data and redraws.
+- The time shown is the server's `utc` + each place's `tz` at the moment of the fetch.
+- `layout` 1 with 2 places shows the place the clock shows at that moment, using the
+  firmware's rule `floor(utc / rotate) % count` (`DisplayData.cpp:49-50`).
 - `layout` 2 with 2 places: two columns. With only 1 place it draws layout 1, like the
   firmware (`WeatherClockApp.cpp:62`, `:84-91`).
-- The preview clamps `rotate` to 3..60 and `poll` to 10..600 like the firmware
-  (`DisplayData.cpp:33`, `DisplayData.h:16`), not the server's 2..60 / 5..300.
+- The preview clamps `rotate` to 3..60 like the firmware (`DisplayData.cpp:33`), not the
+  server's 2..60. (`poll` is not used by the snapshot.)
 - The look follows `Pixel design.md`. Rows 0–15 are yellow and rows 16–63 are blue on
   black (the two-colour module). The canvas is scaled up (e.g. ×4) with smoothing off.
   Text is a monospace canvas font sized to fit the same boxes: the big time in layout 1,

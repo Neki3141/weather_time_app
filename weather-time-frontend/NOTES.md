@@ -46,13 +46,13 @@ src/
   oled/                    the Display preview (look-alike, not pixel-exact)
     LocalTime.ts           utc + tz → "07:05", "WED 09 DEC"
     Weather.ts             icon code → which icon; temperature text
-    Schedule.ts            which place(s) to show now; rotate/poll limits like the firmware
+    Schedule.ts            which place(s) to show; rotate limit like the firmware
     OledCanvas.ts          128×64 canvas, scaled up; yellow top, blue bottom
     Layout.ts              abstract class: draw(canvas, views) + shared helpers
     OnePlaceLayout.ts      layout 1 (one place, big time)
     TwoPlaceLayout.ts      layout 2 (two columns)
     Icons.ts               simple weather icon shapes
-    DisplayPreview.ts      owns canvas + layouts; ticks each second
+    DisplayPreview.ts      owns canvas + layouts; draw(payload) = one snapshot per button press
   hooks/useObservable.ts   connects an Observable class to React re-renders
   pages/                   LoginPage, DashboardPage
   components/              Card, HealthBadge, UserBar, SettingsForm, PlacesList,
@@ -227,3 +227,185 @@ Both the old page and the new one use **sessionStorage** (for now).
 - localStorage: handier on a home-network admin page; the JWT still expires on its own.
 - Switching is one line in `main.tsx`: `new TokenStore(localStorage)` — possible because
   TokenStore gets its storage through the constructor (dependency injection).
+
+## 6. Task 3: login, routing — and how React (SPA) differs from a classic site
+
+### Classic website (multi-page app)
+The server picks the page and sends a whole new HTML page each time.
+```
+ Browser ── POST /login ──────────────▶ Server  checks password
+         ◀─ 303 redirect → /dashboard ─
+         ── GET /dashboard ───────────▶         builds dashboard HTML
+         ◀─ <html> new page </html> ───         (full reload)
+```
+
+### React (single-page app, SPA)
+The server sends the HTML once; after that only JSON. React draws the pages in the browser.
+```
+ Browser ── GET / (first visit) ───────────▶ Server
+         ◀─ index.html + app.js (ALL pages) ─
+   inside the browser from now on:
+   LoginPage ── POST /api/auth/token ──────▶ checks password
+             ◀─ {"access_token":"eyJ…"} ───  (JSON, not HTML)
+   TokenStore.set → App re-renders → Router.pushState('/dashboard')   (no request!)
+   DashboardPage ── GET /api/settings ─────▶
+                 ◀─ {"layout":1,...} ──────  (JSON)
+```
+`/dashboard` is not a page on the server any more — it is a name for a screen the
+Router manages in the browser.
+
+| | Classic | React SPA |
+|---|---|---|
+| Who picks the page | server | Router + App.tsx in the browser |
+| Server sends | HTML per page | HTML once, then JSON |
+| Changing page | full reload | swap components, no reload |
+| "Logged in" | server cookie/session | token in sessionStorage + guard in App |
+
+The old admin page was already half an SPA: one HTML file that showed/hid the login form
+and the app with JS. It just never changed the address bar.
+
+### What Router does
+```
+ address bar ◀──▶ Router   path        → reads location.pathname
+                           navigate(p) → history.pushState (no reload) + notify()
+                           Back button → "popstate" → notify()
+                              │ notify()
+                              ▼
+                  App.tsx: resolveRoute(router.path, loggedIn) → LoginPage | DashboardPage
+```
+- Router = WHERE am I? · resolveRoute = WHERE SHOULD I BE? · App = if they differ → navigate.
+- Redirects use `replace` (no new history entry), so Back doesn't bounce you around.
+- LoginPage only saves the token; the guard in App does the redirect (one place decides).
+- Tested with a fake window (`Router.test.ts`) — dependency injection again.
+
+### SPA fallback (needed when FastAPI serves the app)
+Reload on `/dashboard` → the browser DOES ask the server `GET /dashboard`.
+The server must answer with the same `index.html`; then React starts and Router shows the screen.
+```
+ Vite dev (now):    GET /dashboard → index.html  ✓ automatic
+ FastAPI (later):   GET /, /login, /dashboard → index.html   (else 404)
+                    /api/...                  → the API as today
+```
+
+### SPA vs MPA: benefits and drawbacks
+
+```
+ SPA (send all at once)                  MPA (HTML per page, like before)
+ 1st visit: index.html + app.js (big)    every click: new full HTML page (small)
+ after that: only JSON                   server builds each page
+ React swaps screens in the browser      browser reloads on every click
+```
+
+**SPA**
+| Benefits | Drawbacks |
+|---|---|
+| fast after the first load (only JSON travels) | slower first visit (download + start all JS) |
+| smooth: no white flash, state survives between screens | needs JavaScript (off/broken → blank page) |
+| rich interaction is easy (OLED preview) | more complexity: Node, build, routing, SPA fallback |
+| backend is just an API: website, phone app, Arduino share it | SEO harder (doesn't matter behind a login) |
+| frontend/backend built and deployed apart | duplicated knowledge (`types.ts` vs `schemas.py`) |
+| | **Back button breaks unless you add a router** (see below) |
+| | easy to fool yourself about security (backend must still check) |
+
+**MPA**
+| Benefits | Drawbacks |
+|---|---|
+| simple: one project, no build | full reload on every click: flash, scroll + unsaved edits lost |
+| fast first view, works without JS | more server work + traffic (whole page every time) |
+| great for SEO | rich interaction needs JS bolted on |
+| one source of truth (validation only on server) | HTML pages don't serve a phone app / Arduino (still need an API) |
+| Back button + links work for free (every page is a real URL) | |
+
+```
+ content, SEO matters       → MPA    (blog, news, shop, docs)
+ interactive, behind login  → SPA    (dashboards, editors, Gmail, admin tools)
+ both                       → hybrid (Next.js, Remix)
+```
+Here: behind a login, home LAN, backend already a JSON API, interactive preview → SPA fits
+(but with only 2 screens an MPA would also be fine).
+
+### The Back button problem — and our fix
+
+An SPA never really leaves the page, so the browser has no history to go back through:
+```
+ SPA WITHOUT a router (like the old admin page):
+   [login form] → log in → JS hides form, shows app     (URL stays "/")
+   press Back → browser leaves the whole site ✗
+   reload → always starts at the beginning ✗, can't bookmark a screen ✗
+```
+**Fix = the History API**, which our `Router` uses:
+```
+ navigate('/dashboard') → history.pushState()  → a real history entry + URL, no reload
+ press Back            → browser fires "popstate" → Router.notify() → App shows that screen
+ reload / bookmark     → URL is real → SPA fallback returns index.html → Router shows it
+```
+How it behaves in this app:
+- Redirects by the guard use `replace`, so Back never lands on a screen that would bounce
+  you forward again (no "Back trap").
+- Logged in, at `/dashboard`, press Back → you leave the site (the login screen isn't in
+  history — you can't "go back" to logging in). Log out → `/login`.
+- Things inside a screen (search results, the opened preview) are not in the URL, so Back
+  doesn't undo them. If that ever matters: put them in the URL, e.g. `/dashboard?q=hanoi`.
+- Tested: `Router.test.ts` → "Back button (popstate) notifies so React re-renders".
+
+### Is it good design that the frontend decides so much?
+
+Frontend decides what to **show**; backend decides what is **allowed**.
+```
+ FRONTEND (browser) — presentation          BACKEND (FastAPI) — truth + rules
+ which screen (/login, /dashboard)          who you are (password, JWT)
+ how the dashboard looks                    what you may do (every /api needs a token)
+ the OLED preview drawing                   what is valid (layout 1|2, rotate 2..60)
+ friendly messages                          the data (SQLite) + weather + contract v1
+```
+- `/login` and `/dashboard` are screen names now, not server endpoints. The server
+  endpoints are still `/api/...` and FastAPI owns them.
+- The dashboard layout lives in the frontend like the OLED layout lives in the firmware:
+  the server sends `{"layout": 2, ...}`, the client decides where things go.
+- The guard in App.tsx is **not security** — only comfort. Skip it with DevTools and the
+  dashboard's first `GET /api/settings` gets 401: empty screen, no data.
+
+Honest downsides:
+| Downside | Here |
+|---|---|
+| Duplicated knowledge (`types.ts` copies `schemas.py`, form copies min/max) | real; backend still validates. Later: generate types from `/openapi.json` |
+| More moving parts (Node, Vite, build) | real; for forms only, the old single HTML was enough |
+| SPA fallback needed in FastAPI | small, one-time |
+
+```
+ A) one HTML + script (old)         → simplest; fine for forms
+ B) server-rendered (Jinja)          → server picks pages; classic site
+ C) React SPA (this)                 → most work; best for interactive parts (OLED preview)
+```
+
+### Big sites: 100 pages, 2 are admin
+
+**Download size → code splitting / lazy loading.** By default Vite puts every page in one file:
+```
+ default:  app.js = [home][shop]...[page 100][ADMIN][ADMIN]   ← everyone downloads all
+ split:    main.js = [router][home]  + shop.js, blog.js, admin.js on demand
+```
+```ts
+const AdminPage = lazy(() => import('./pages/AdminPage'))   // fetched only when opened
+```
+Not worth it for our 2 screens (~60 KB zipped), one line per page if it grows.
+
+**"Can a normal user force the admin page?" → yes, always, and that's OK.** `admin.js` is a
+public file; you cannot hide frontend code. The data is what's protected:
+```
+ user forces /admin → admin.js runs → GET /api/users (normal-user token)
+                                          → FastAPI: admin only → 403 ✗ → empty screen
+```
+```
+ 1. Frontend code is PUBLIC — never put secrets in it (no API keys, no OWM_API_KEY, no passwords).
+ 2. Every protected thing is checked on the BACKEND, on every request.
+```
+With normal users the backend would need **roles** (admin/user) checked per route.
+Search terms: *code splitting*, *lazy loading*, *never trust the client*.
+
+### Decision: OLED preview = snapshot (2026-12-20)
+```
+ press "Display"         → 1 × GET /api/display → draw 1 frame (no timers)
+ press "Refresh display" → 1 × GET /api/display → draw 1 frame
+```
+No polling, no ticking clock. `DisplayPreview.draw(payload)` instead of setData + render each second.
