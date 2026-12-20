@@ -593,3 +593,60 @@ Deleting a component = deleting its folder; nothing left behind in a global file
 
 **Reuse instead of copy:** the login box now uses `<Card title="Log in">` instead of
 copying the card look with a `card` class.
+
+## 9. Task 5: the settings form
+
+```
+ page opens
+   DashboardPage ── settings.get() ──▶ ApiClient ──▶ GET /api/settings
+        │◀──────────── {layout:1, rotate:8, poll:15, places:[...]} ─┘
+        ├─▶ <SettingsForm initial={...}/>     the form's starting values
+        └─▶ places (kept for Task 6)
+
+ press Save
+   SettingsForm ── settings.update({layout:2, rotate:8, poll:15}) ──▶ PATCH /api/settings
+        "Saving…" → "Saved ✓"   or   server message ("Input should be less than or equal to 60")
+```
+
+**The pattern (Task 6 repeats it): service → component → page**
+```
+ services/SettingsService.ts     LOGIC: which URL, method, shape   (tested, no UI)
+        ▲ uses
+ components/SettingsForm/        UI: inputs, Save, messages        (no fetch, no URLs)
+        ▲ gets `initial` from
+ pages/DashboardPage/            loads data ONCE, passes it down
+```
+| Layer | Knows about | Doesn't know about |
+|---|---|---|
+| SettingsService | `/api/settings`, PATCH, JSON | buttons, React |
+| SettingsForm | inputs, messages | URLs, tokens, HTTP |
+| DashboardPage | which component goes where | how saving works |
+
+**Why the page loads and passes `initial` down:** one `GET /api/settings` returns both the
+settings AND the places. The page loads it once and hands each part to the component that
+needs it (form now, places list in Task 6) — no double request, one source of truth.
+This is called **lifting state up** (the parent owns the data, children get props).
+
+**Inputs hold text, the server wants numbers**
+```
+ <input type="number"> value is always a STRING: "8"
+ server: rotate: int, layout: Literal[1, 2] → "2" is rejected (422)
+ so: settings.update({ rotate: Number(rotate), ... })   ← converted in one place (tested)
+```
+
+**Two layers of checking: browser first, server always**
+```
+ rotate = 99
+   browser: <input min=2 max=60> → blocks it, tooltip         (comfort, can be bypassed)
+   bypassed? server: rotate le=60 → 422 "Input should be less than or equal to 60"  (the real rule)
+```
+
+**Files**
+```
+ services/SettingsService.ts (+ test)     get(), update(patch)
+ components/SettingsForm/                 SettingsForm.tsx + SettingsForm.module.css
+ pages/DashboardPage/DashboardPage.tsx    loads settings once, shows the form
+ app/AppServices.ts                       + settings = new SettingsService(api)
+ testing/apiWith.ts                       test helper: logged-in ApiClient + fake server
+```
+Check on the real thing: change layout → Save → the Arduino switches at its next poll.
