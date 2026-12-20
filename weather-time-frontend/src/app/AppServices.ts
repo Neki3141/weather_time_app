@@ -4,6 +4,7 @@ import { TokenStore } from '../auth/TokenStore'
 import { Router } from '../routing/Router'
 import { HealthService } from '../services/HealthService'
 import { SettingsService } from '../services/SettingsService'
+import { PlacesService } from '../services/PlacesService'
 
 /**
  * Builds every service once and wires them together.
@@ -18,4 +19,5 @@ export class AppServices {
   readonly auth = new AuthService(this.api, this.tokens)
   readonly health = new HealthService()
   readonly settings = new SettingsService(this.api)
+  readonly places = new PlacesService(this.api)
 }

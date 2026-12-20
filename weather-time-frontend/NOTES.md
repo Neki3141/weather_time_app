@@ -650,3 +650,73 @@ This is called **lifting state up** (the parent owns the data, children get prop
  testing/apiWith.ts                       test helper: logged-in ApiClient + fake server
 ```
 Check on the real thing: change layout → Save → the Arduino switches at its next poll.
+
+## 10. Task 6: places list and city search
+
+```
+ Places card
+ ┌──────────────────────────────────────────┐
+ │ 1  AMSTERDAM (NL)              [Remove]  │ ◀─ PlacesList  ── DELETE /api/places/0
+ │ 2  HOME (VN)                   [Remove]  │
+ │ [ amsterdam                ]             │ ◀─ CitySearch
+ │ [ Label (optional, max 16) ]  [Search]   │    ── GET /api/places/search?q=amsterdam
+ │ ┌ Amsterdam, NL (52.37, 4.89) ─────────┐ │
+ │ │ [→ Place 1] [→ Place 2]              │ │    ── PUT /api/places/0 {label, query, lat, lon, country}
+ │ └──────────────────────────────────────┘ │
+ │ Place 1 is now AMSTERDAM ✓               │ ◀─ one message line, owned by the page
+ └──────────────────────────────────────────┘
+```
+
+**Which button calls what — and what changes**
+```
+ [Search]       GET    /api/places/search?q=…   READ only: asks OWM for candidates.
+                                                 Results live only in CitySearch's state —
+                                                 nothing is saved, the clock doesn't change.
+ [→ Place 1/2]  PUT    /api/places/{0|1}         WRITE: saves that city in the slot (DB).
+                                                 The Arduino shows it at its next poll.
+ [Remove]       DELETE /api/places/{0|1}         WRITE: clears the slot (409 if it's the last).
+```
+Searching is "window shopping"; only → Place 1/2 buys.
+
+**Data down, events up (lifting state up)**
+```
+                     DashboardPage  (owns: places[], placesMsg)
+   places ↓         ╱                ╲        ↑ onChanged / onMessage
+   onChanged ↑     ╱                  ╲
+          PlacesList                  CitySearch
+          Remove → service.remove     search + choose → service.set
+               └──── "something changed" ───┘
+                            ▼
+          page: placesChanged(msg) → settings.get() → setPlaces(new list)
+                (ONLY the list — the settings form keeps unsaved edits)
+```
+Children never change the list themselves; they tell the page, the page reloads from the server.
+
+**Label rules — two layers + the server**
+```
+ input maxLength={16}       stops normal typing                     (comfort)
+ PlacesService.set()        empty → city name; cut to 16 (tested)   (our code)
+ server PlaceIn             1..16 chars, stores UPPERCASE           (the real rule)
+```
+
+**`lastQuery` vs `q`:** `q` is whatever is in the box right now; `lastQuery` is what was
+typed when the shown results were fetched. If you type something new but don't press
+Search, the results on screen still belong to the old text — so `PUT` sends `lastQuery`
+(the `query` field that matches those results).
+
+**Security:** city names come from OWM (outside data) and are rendered as React text
+(`{p.label}`), never as HTML — a city named `<script>` shows as text and can't run.
+
+**Checked in the browser:** search → 5 results; → Place 1 with no label → AMSTERDAM (NL);
+unsaved rotate edit kept; long label → "HOME SWEET HOME!" (16); "No city found";
+remove; remove last → "Cannot delete the last place".
+
+**Files**
+```
+ services/PlacesService.ts (+ 6 tests)   search(q), set(slot, city, label, query), remove(slot)
+ components/PlacesList/                  PlacesList.tsx + .module.css
+ components/CitySearch/                  CitySearch.tsx + .module.css
+ pages/DashboardPage/DashboardPage.tsx   owns places + message, reloads only the list
+ app/AppServices.ts                      + places = new PlacesService(api)
+```
+After Task 6 the dashboard does everything the old admin page did.
