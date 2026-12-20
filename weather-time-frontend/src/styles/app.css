@@ -1,4 +1,8 @@
-/* Weather Clock admin — simple and readable on a phone, like the old admin page. */
+/*
+ * GLOBAL styles only: colour tokens, dark mode, page + element basics, and a few
+ * tiny helper classes (.row, .stack, .muted, .error, .ok) used everywhere.
+ * Anything that belongs to ONE component lives next to it in Component.module.css.
+ */
 
 :root {
   --bg: #f4f5f7;
@@ -66,14 +70,6 @@ button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-fg);
-}
-
-.card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1rem;
-  margin: 1rem 0;
 }
 
 .row {

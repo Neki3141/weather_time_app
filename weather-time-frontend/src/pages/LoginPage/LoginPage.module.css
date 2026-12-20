@@ -1,0 +1,9 @@
+/* a bit of air above the login box */
+.page {
+  padding-top: 10vh;
+}
+
+.form {
+  display: grid;
+  gap: 0.6rem;
+}

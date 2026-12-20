@@ -54,10 +54,13 @@ src/
     Icons.ts               simple weather icon shapes
     DisplayPreview.ts      owns canvas + layouts; draw(payload) = one snapshot per button press
   hooks/useObservable.ts   connects an Observable class to React re-renders
-  pages/                   LoginPage, DashboardPage
-  components/              Card, HealthBadge, UserBar, SettingsForm, PlacesList,
-                           CitySearch, DisplayPanel
-  styles/app.css
+  pages/                   one folder per page:   LoginPage/LoginPage.tsx (+ .module.css)
+                                                  DashboardPage/DashboardPage.tsx
+  components/              one folder per component, styles next to it:
+                             Card/Card.tsx + Card.module.css
+                             HealthBadge/, UserBar/, SettingsForm/, PlacesList/,
+                             CitySearch/, DisplayPanel/
+  styles/app.css           GLOBAL only: colours, dark mode, body, inputs, buttons, helpers
 ```
 
 ## 3. Build order: what comes first, and why
@@ -264,19 +267,99 @@ Router manages in the browser.
 The old admin page was already half an SPA: one HTML file that showed/hid the login form
 and the app with JS. It just never changed the address bar.
 
-### What Router does
+### Routing design (Task 3)
+
+**The guard: which screen for which address**
 ```
- address bar ◀──▶ Router   path        → reads location.pathname
-                           navigate(p) → history.pushState (no reload) + notify()
-                           Back button → "popstate" → notify()
-                              │ notify()
-                              ▼
-                  App.tsx: resolveRoute(router.path, loggedIn) → LoginPage | DashboardPage
+                 ┌──────────── App.tsx (the guard) ─────────────┐
+ address bar ───▶│  resolveRoute(path, loggedIn?)               │
+ /, /dashboard,  │   logged in?  no  ──▶  LoginPage   (/login)  │
+ /login, /xyz    │               yes ──▶  DashboardPage (/dashboard)
+                 │   wrong URL for the state? → fix the address │
+                 └──────────────────────────────────────────────┘
 ```
-- Router = WHERE am I? · resolveRoute = WHERE SHOULD I BE? · App = if they differ → navigate.
-- Redirects use `replace` (no new history entry), so Back doesn't bounce you around.
-- LoginPage only saves the token; the guard in App does the redirect (one place decides).
-- Tested with a fake window (`Router.test.ts`) — dependency injection again.
+| You go to | Logged out | Logged in |
+|---|---|---|
+| `/` | → `/login` | → `/dashboard` |
+| `/dashboard` | → `/login` | stays |
+| `/login` | stays | → `/dashboard` |
+| `/anything` | → `/login` | → `/dashboard` |
+
+**Three jobs, three places**
+```
+ Router          = WHERE am I?        (reads/changes the URL, tells React)
+ resolveRoute()  = WHERE SHOULD I BE? (pure rule: no token → /login; tested)
+ App.tsx         = puts them together (if they differ → navigate(page, {replace: true}))
+```
+
+**What Router does**
+```
+                   ┌──────────────────────── Router ────────────────────────┐
+ address bar  ◀───▶│  path          → reads location.pathname ("/login")    │
+ /login            │  navigate(p)   → history.pushState(p)  (no reload!)    │
+ /dashboard        │                  then notify()                         │
+                   │  Back button   → browser fires "popstate" → notify()   │
+                   └───────────────────────────┬────────────────────────────┘
+                                               │ notify()  (it's an Observable)
+                                               ▼
+                         App.tsx re-renders → resolveRoute → LoginPage | DashboardPage
+```
+
+**push vs replace**
+```
+ navigate('/dashboard')                       navigate('/login', {replace: true})
+ history: [/login] → [/login, /dashboard]     history: [/] → [/login]
+ Back returns to /login                       no extra entry: Back won't land on "/"
+```
+Redirects by the guard use `replace`, otherwise Back → "/" → redirect forward → stuck.
+
+**Login flow: LoginPage saves the token, the guard moves you**
+```
+ LoginPage ── login(u, p) ──▶ AuthService ── postForm ──▶ ApiClient ──▶ POST /api/auth/token
+                                   │◀────────────── {"access_token":"eyJ…"} (form body, OAuth2)
+                                   ▼
+                             TokenStore.set("eyJ…") ── notify() ──▶ App re-renders
+                                                                    loggedIn = yes → /dashboard
+ Logout = the reverse: TokenStore.clear() → notify() → guard → /login
+```
+One place decides where you go (the guard), so login, logout, expired token and a typed
+URL all follow the same rule.
+
+**How React follows the classes**
+```
+ «abstract» Observable
+     ▲             ▲
+ TokenStore      Router
+     └──────┬──────┘
+            ▼
+   App.tsx: useObservable(tokens); useObservable(router)  → re-render when either changes
+```
+
+**Where the objects are created (one place)**
+```
+ main.tsx
+   └─ new AppServices()                     ← builds everything once
+        tokens = new TokenStore(sessionStorage)
+        api    = new ApiClient(tokens)
+        router = new Router()
+        auth   = new AuthService(api, tokens)
+        health = new HealthService()
+   └─ <ServicesContext value={services}>    ← hands them to every component
+        <App/>  → useServices() → { router, tokens, auth, ... }
+```
+
+**Files**
+```
+ main.tsx, App.tsx               start + guard
+ app/AppServices.ts              builds and wires all services (dependency injection)
+ app/ServicesContext.ts          React context + useServices()
+ hooks/useObservable.ts          re-render when an Observable changes
+ routing/routes.ts (+ test)      resolveRoute(): the pure rule
+ routing/Router.ts (+ test)      History API wrapper; tested with a fake window
+ auth/AuthService.ts (+ test)    login / logout / me
+ services/HealthService.ts (+ test)  GET /health, plain fetch
+ pages/LoginPage.tsx, pages/DashboardPage.tsx
+```
 
 ### SPA fallback (needed when FastAPI serves the app)
 Reload on `/dashboard` → the browser DOES ask the server `GET /dashboard`.
@@ -409,3 +492,104 @@ Search terms: *code splitting*, *lazy loading*, *never trust the client*.
  press "Refresh display" → 1 × GET /api/display → draw 1 frame
 ```
 No polling, no ticking clock. `DisplayPreview.draw(payload)` instead of setData + render each second.
+
+
+## 7. Task 4: the dashboard frame
+
+The skeleton the features go into. Tasks 5–8 only fill the cards.
+```
+ DashboardPage
+ ┌──────────────────────────────────────┐
+ │ Weather Clock                        │
+ │ Server: OK            ◀── HealthBadge│── GET /health (once, no token)
+ │ Logged in as demo [Log out] ◀ UserBar│── GET /api/me (once, with token)
+ │ ┌─ Card "Display" ─────────────────┐ │
+ │ │ (Task 5: settings form)          │ │
+ │ └──────────────────────────────────┘ │
+ │ ┌─ Card "Places" ──────────────────┐ │
+ │ │ (Task 6: list + search)          │ │
+ │ └──────────────────────────────────┘ │
+ │ ┌─ Card "Preview" ─────────────────┐ │
+ │ │ (Task 8: Display button + OLED)  │ │
+ │ └──────────────────────────────────┘ │
+ └──────────────────────────────────────┘
+```
+| File | Job |
+|---|---|
+| `components/Card.tsx` | titled box; takes `title` + `children`; reused 3× |
+| `components/HealthBadge.tsx` | `health.check()` once: checking… → OK / down |
+| `components/UserBar.tsx` | `auth.me()` once → "Logged in as name" + Log out |
+| `pages/DashboardPage.tsx` | puts the pieces together |
+
+**Expired token is now caught — with no new code**
+```
+ bad token → DashboardPage → UserBar → auth.me() → ApiClient → GET /api/me
+                                                     FastAPI: 401
+             ApiClient: TokenStore.clear("Session expired, please log in again")
+             guard (App): no token → /login + message
+```
+The 401 rule (Task 2) + the guard (Task 3) already handle it.
+
+**Pattern in every component: load once, ignore the answer if gone**
+```tsx
+useEffect(() => {                         // runs once, when the component appears
+  let alive = true
+  health.check().then((up) => { if (alive) setState(up ? 'up' : 'down') })
+  return () => { alive = false }          // runs when the component disappears
+}, [health])
+```
+If you log out while a request is still running, the answer arrives after the component
+is gone; `alive` stops it from updating something that no longer exists.
+
+**Why HealthBadge doesn't use ApiClient:** ApiClient treats a 401 as "session expired"
+and logs you out. A health check needs no token and must never log anyone out —
+it only answers "is the server up?".
+
+
+## 8. Structure: component folders + CSS Modules (company style)
+
+**Logic is grouped by layer, UI by component.**
+```
+src/
+├── styles/app.css            GLOBAL only: colour tokens, dark mode, body, inputs, buttons,
+│                             helpers used everywhere (.row .stack .muted .error .ok)
+├── api/ auth/ routing/ services/ oled/   logic classes — no UI, no CSS
+├── components/
+│   ├── Card/         Card.tsx + Card.module.css
+│   ├── HealthBadge/  HealthBadge.tsx + HealthBadge.module.css
+│   └── UserBar/      UserBar.tsx + UserBar.module.css
+└── pages/
+    ├── LoginPage/    LoginPage.tsx + LoginPage.module.css
+    └── DashboardPage/DashboardPage.tsx          (no own CSS needed → no file)
+```
+A section-based tree (About/, Projects/ …) suits mostly-UI sites; here most code is logic
+(ApiClient has no screen), so logic gets layer folders and only UI gets component folders.
+
+**Folder layout = style. CSS scope = real difference.**
+```
+ global .css:   .title in Card.css ─┐
+                .title in Modal.css ┴─▶ both apply everywhere → clash, last one wins
+ CSS Modules:   .title → ._title_a1 / ._title_b2 ─▶ never clash
+```
+In Vite, `import './Card.css'` is still GLOBAL. `Card.module.css` is scoped:
+```tsx
+import styles from './Card.module.css'    // { card: "_card_15763_1", title: "..." }
+<section className={styles.card}>          // unique name in the browser
+<p className={`${styles.badge} ${styles.up}`}>   // two classes
+<div className="row">                      // global helper from app.css — still a plain string
+```
+
+**When to use which**
+| Situation | Use |
+|---|---|
+| colours, fonts, body, buttons, inputs, dark mode | global file (any size) |
+| tiny app, 1 person, < ~10 components | one global file is fine |
+| mostly UI, small team, careful names | folder per component + plain `.css` |
+| growing app / team / many components | folder per component + **CSS Modules** |
+| reusable component library | CSS Modules (must never leak) |
+
+Rule: whole app → `app.css`; one component → `Component.module.css` next to it.
+Deleting a component = deleting its folder; nothing left behind in a global file.
+
+**Reuse instead of copy:** the login box now uses `<Card title="Log in">` instead of
+copying the card look with a `card` class.

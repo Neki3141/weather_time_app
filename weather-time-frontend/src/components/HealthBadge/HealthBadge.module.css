@@ -1,0 +1,20 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  margin: 0.25rem 0;
+}
+
+/* the little status light */
+.dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.up .dot { background: var(--ok); }
+.down .dot { background: var(--danger); }
+.up .label { color: var(--ok); }
+.down .label { color: var(--danger); }

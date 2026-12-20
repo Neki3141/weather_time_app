@@ -1,0 +1,13 @@
+/* Only for <Card>. CSS Modules rename these classes (e.g. .card → .Card_card_x1y2), so they can't clash. */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin: 1rem 0;
+}
+
+.title {
+  font-size: 1.1rem;
+  margin: 0 0 0.75rem;
+}
