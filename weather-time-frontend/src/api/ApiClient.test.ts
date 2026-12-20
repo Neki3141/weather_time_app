@@ -3,7 +3,7 @@ import { ApiClient } from './ApiClient'
 import { ApiError } from './ApiError'
 import { TokenStore } from '../auth/TokenStore'
 import { MemoryStore } from '../testing/MemoryStore'
-import { fakeFetch } from '../testing/fakeFetch'
+import { fakeFetch, offlineFetch } from '../testing/fakeFetch'
 
 function setup(status: number, body?: unknown, token: string | null = 'abc') {
   const tokens = new TokenStore(new MemoryStore())
@@ -76,5 +76,39 @@ describe('ApiClient', () => {
     expect(sentHeaders(fetchFn).has('Authorization')).toBe(false)
     expect(fetchFn.mock.calls[0][1]?.body).toBeInstanceOf(URLSearchParams)
     expect(tokens.token).toBe('abc')
+  })
+
+  test('server off (fetch throws) → ApiError 0 "Server not reachable"', async () => {
+    const tokens = new TokenStore(new MemoryStore())
+    const api = new ApiClient(tokens, offlineFetch())
+    const error = await api.get('/api/settings').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(0)
+    expect((error as ApiError).message).toBe('Server not reachable')
+  })
+
+  test.each([502, 503, 504])('proxy says %d with no JSON → "Server not reachable"', async (status) => {
+    const { api } = setup(status, '')
+    await expect(api.get('/api/settings')).rejects.toThrow('Server not reachable')
+  })
+
+  test('503 WITH a detail keeps the server message', async () => {
+    const { api } = setup(503, { detail: 'no places configured' })
+    await expect(api.get('/api/display')).rejects.toThrow('no places configured')
+  })
+
+  test('a late 401 from an old token does not log out a new session', async () => {
+    const tokens = new TokenStore(new MemoryStore())
+    tokens.set('old')
+    let answer!: (r: Response) => void
+    const slowFetch = async () => new Promise<Response>((resolve) => { answer = resolve })
+    const api = new ApiClient(tokens, slowFetch)
+
+    const pending = api.get('/api/settings').catch((e: unknown) => e)   // sent with "old"
+    tokens.set('new')                                                    // user logged in again meanwhile
+    answer(new Response('{"detail":"Not authenticated"}', { status: 401 }))
+    await pending
+
+    expect(tokens.token).toBe('new')
   })
 })

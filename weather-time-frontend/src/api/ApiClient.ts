@@ -2,6 +2,10 @@ import { ApiError } from './ApiError'
 import type { TokenStore } from '../auth/TokenStore'
 
 export const SESSION_EXPIRED = 'Session expired, please log in again'
+export const SERVER_UNREACHABLE = 'Server not reachable'
+
+/** What a proxy (Vite dev, a reverse proxy) answers when the backend behind it is down. */
+const PROXY_DOWN = new Set([502, 503, 504])
 
 /**
  * The one door for every call to our backend (same idea as api() in the old admin page).
@@ -43,25 +47,37 @@ export class ApiClient {
   }
 
   private async request<T>(path: string, init: RequestInit, auth: boolean): Promise<T> {
+    const sentToken = this.tokens.token            // remember WHICH token this request used
     const headers = new Headers(init.headers)
-    if (auth && this.tokens.token) headers.set('Authorization', `Bearer ${this.tokens.token}`)
+    if (auth && sentToken) headers.set('Authorization', `Bearer ${sentToken}`)
 
-    const response = await this.fetchFn(path, { ...init, headers })
+    let response: Response
+    try {
+      response = await this.fetchFn(path, { ...init, headers })
+    } catch {
+      throw new ApiError(0, SERVER_UNREACHABLE)    // fetch itself failed: server off / no network
+    }
 
     if (!response.ok) {
-      const message = await ApiClient.errorMessage(response)
+      const detail = await ApiClient.detail(response)
       if (auth && response.status === 401) {
-        this.tokens.clear(SESSION_EXPIRED)
+        // Only log out if the token that failed is still the current one. A slow answer to a
+        // request sent with an OLD token must not log out a session started after it.
+        if (this.tokens.token === sentToken) this.tokens.clear(SESSION_EXPIRED)
         throw new ApiError(401, SESSION_EXPIRED)
       }
-      throw new ApiError(response.status, message)
+      if (detail === null && PROXY_DOWN.has(response.status)) throw new ApiError(response.status, SERVER_UNREACHABLE)
+      throw new ApiError(response.status, detail ?? `Error ${response.status}`)
     }
     if (response.status === 204) return undefined as T   // DELETE: no body
     return (await response.json()) as T
   }
 
-  /** FastAPI puts the reason in "detail": a string (HTTPException) or a list (422 validation). */
-  private static async errorMessage(response: Response): Promise<string> {
+  /**
+   * FastAPI puts the reason in "detail": a string (HTTPException) or a list (422 validation).
+   * null when there is no usable detail (empty body, HTML from a proxy, ...).
+   */
+  private static async detail(response: Response): Promise<string | null> {
     try {
       const body = await response.json()
       if (typeof body.detail === 'string') return body.detail
@@ -69,6 +85,6 @@ export class ApiClient {
     } catch {
       // body wasn't JSON — fall through
     }
-    return `Error ${response.status}`
+    return null
   }
 }

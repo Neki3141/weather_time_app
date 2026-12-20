@@ -831,3 +831,29 @@ Term: **view model** (ScreenModel = data shaped exactly for one view).
 | all services / all logic | one folder ✓ | spread over features |
 | fits | small/medium apps | big apps, each team owns a feature |
 Search: *feature-based folder structure*, *feature-sliced design*.
+
+## 13. Task 9: polish + final review
+
+- 360 px wide, dark + light: no sideways scroll. Label placeholder shortened to fit.
+- Buttons locked while their request runs (Remove, → Place 1/2 have their own flags) → no double clicks.
+- Own favicon (clock + sun), README rewritten for this project.
+- Quality gate (what a company CI runs): `npm run lint && npm test && npm run build` → all green.
+
+**Fixed after the final review (both test-first):**
+```
+ 1. Server off → "Server not reachable" everywhere (not "Error 502" / "Failed to fetch")
+      fetch throws (no network)            → ApiError(0,   "Server not reachable")
+      proxy answers 502/503/504, no detail → ApiError(502, "Server not reachable")
+      503 WITH detail ("no places configured") → keeps the server's message
+ 2. A late 401 from an OLD token no longer logs out a NEW session
+      request remembers sentToken; on 401: clear only if tokens.token === sentToken
+```
+Term for #2: a **race condition** (two things finish in an unexpected order).
+
+**Known small things (deferred, not fixed):** 422 messages lack the field name; a search of
+only spaces reaches the server; places reloads could land out of order; the settings card
+stays "Loading…" if the first load fails (error shown at the top); duplicate React key if
+both places have the same label; a11y: inputs without labels, messages without
+`aria-live`; "Saved ✓" stays after editing again.
+
+**Not done (owner's part):** serving `dist/` from FastAPI + SPA fallback, Docker — see README.

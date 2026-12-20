@@ -42,4 +42,9 @@ describe('AuthService', () => {
     expect(tokens.token).toBeNull()
     expect(tokens.message).toBe('')
   })
+
+  test('backend down behind the proxy (empty 502) → "Server not reachable"', async () => {
+    const { auth } = setup(fakeFetch(502, ''))
+    await expect(auth.login('admin', 'pw')).rejects.toThrow('Server not reachable')
+  })
 })

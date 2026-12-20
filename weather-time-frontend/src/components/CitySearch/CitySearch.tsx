@@ -16,7 +16,8 @@ export default function CitySearch({ onChanged, onMessage }: Props) {
   const [label, setLabel] = useState('')
   const [results, setResults] = useState<City[]>([])
   const [lastQuery, setLastQuery] = useState('')   // what was typed for these results (PlaceIn.query)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false)       // searching
+  const [saving, setSaving] = useState(false)   // putting a city in a slot
 
   async function onSearch(event: FormEvent) {
     event.preventDefault()
@@ -37,6 +38,7 @@ export default function CitySearch({ onChanged, onMessage }: Props) {
   }
 
   async function choose(position: Slot, city: City) {
+    setSaving(true)                                // locks the → Place buttons + Search
     try {
       const saved = await places.set(position, city, label, lastQuery)
       setResults([])
@@ -45,6 +47,8 @@ export default function CitySearch({ onChanged, onMessage }: Props) {
       onChanged(`Place ${position + 1} is now ${saved.label} ✓`)   // the server stores it UPPERCASE
     } catch (e) {
       onMessage(e instanceof Error ? e.message : String(e), 'error')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -53,13 +57,13 @@ export default function CitySearch({ onChanged, onMessage }: Props) {
       <form className={styles.form} onSubmit={onSearch}>
         <input placeholder="Search a city, e.g. hanoi" required value={q} onChange={(e) => setQ(e.target.value)} />
         <input
-          placeholder={`Label on the display (optional, max ${MAX_LABEL})`}
+          placeholder={`Label (optional, max ${MAX_LABEL})`}
           maxLength={MAX_LABEL}
           value={label}
           onChange={(e) => setLabel(e.target.value)}
         />
         <div className="row">
-          <button className="primary" disabled={busy}>{busy ? 'Searching…' : 'Search'}</button>
+          <button className="primary" disabled={busy || saving}>{busy ? 'Searching…' : 'Search'}</button>
         </div>
       </form>
 
@@ -72,8 +76,8 @@ export default function CitySearch({ onChanged, onMessage }: Props) {
                 <span className={styles.coords}>({c.lat.toFixed(2)}, {c.lon.toFixed(2)})</span>
               </div>
               <div className={styles.actions}>
-                <button type="button" onClick={() => choose(0, c)}>→ Place 1</button>
-                <button type="button" onClick={() => choose(1, c)}>→ Place 2</button>
+                <button type="button" disabled={saving} onClick={() => choose(0, c)}>→ Place 1</button>
+                <button type="button" disabled={saving} onClick={() => choose(1, c)}>→ Place 2</button>
               </div>
             </li>
           ))}

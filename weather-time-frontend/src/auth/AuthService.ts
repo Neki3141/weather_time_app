@@ -23,8 +23,7 @@ export class AuthService {
       )
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) throw new Error('Wrong username or password')
-      if (e instanceof TypeError) throw new Error('Server not reachable')   // fetch itself failed
-      throw e
+      throw e   // e.g. ApiClient's 'Server not reachable'
     }
     this.tokens.set(response.access_token)
   }
