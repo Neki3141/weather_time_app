@@ -21,9 +21,9 @@ services:
     restart: unless-stopped
   
   x-casaos:
-  main: frontend
-  port_map: "8000"
-  scheme: http
-  index: /
-  title:
-    en_us: Weather Time
+    main: backend
+    port_map: "8000"
+    scheme: http
+    index: /docs
+    title:
+      en_us: Weather Time
