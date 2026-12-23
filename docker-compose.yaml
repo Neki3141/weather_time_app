@@ -19,3 +19,11 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+  
+  x-casaos:
+  main: frontend
+  port_map: "8000"
+  scheme: http
+  index: /
+  title:
+    en_us: Weather Time
