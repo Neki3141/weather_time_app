@@ -1,0 +1,21 @@
+services:
+  backend:
+    build: ./weather-time-backend
+    env_file:
+      - ./weather-time-backend/.env
+    volumes:
+      - ./weather-time-backend/data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build: ./weather-time-frontend
+    ports:
+      - "8000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

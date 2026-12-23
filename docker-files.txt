@@ -1,0 +1,744 @@
+
+===== weather-time-backend/Dockerfile =====
+# Small Debian + Python 3.12 (spec §10)
+FROM python:3.12-slim
+
+# Bring in uv, same version as on your laptop (0.9.28)
+COPY --from=ghcr.io/astral-sh/uv:0.9.28 /uv /uvx /bin/
+
+# Initialize the app directory 
+WORKDIR /app
+
+# Copy the lockfile and pyproject.toml so uv can install dependencies
+COPY pyproject.toml uv.lock /app/
+
+# Install dependencies (no dev, no project install)
+RUN uv sync --locked --no-dev --no-install-project
+
+# Copy the app code into the container
+COPY app/ /app/app/
+
+# Create a non-root user to run the app
+RUN useradd --create-home --uid 1000 app
+USER app
+
+EXPOSE 8000
+
+
+CMD ["uv", "run", "--no-sync", "fastapi", "run", "app/main.py", "--port", "8000"]
+===== weather-time-backend/docker-compose.yaml =====
+services:
+  backend:
+    build: .                      # build from the Dockerfile in this folder
+    image: weather-time-backend   # name the image it builds
+
+    ports:
+      - "8000:8000"
+
+    env_file:
+      - .env
+
+    volumes:
+      - ./data:/app/data
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+===== weather-time-backend/.dockerignore =====
+# Python artifacts
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.venv
+
+# Secrets: pass at runtime, never bake into the image
+.env
+
+# Local-only files
+data
+tests
+scratch.py
+
+# VCS / tooling
+.git
+.gitignore
+Dockerfile
+.dockerignore
+===== weather-time-backend/.env.example =====
+OWM_API_KEY=your-openweathermap-key
+JWT_SECRET=change-me-64-random-hex-chars
+JWT_EXPIRE_MINUTES=60
+DATABASE_URL=sqlite:///./data/display.db
+WEATHER_CACHE_SECONDS=600
+DEVICE_AUTH_REQUIRED=true
+OWM_TIMEOUT_SECONDS=2.0
+
+===== weather-time-backend/pyproject.toml =====
+[project]
+name = "weather-time-backend"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.167.0",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "sqlmodel>=0.0.50",
+    "uvicorn>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "respx>=0.23.1",
+]
+
+===== weather-time-backend/app/main.py =====
+"""The FastAPI app: startup, and every HTTP route of the display server (spec §5).
+
+Routes, by group:
+
+* ``/`` (admin web page), ``/health``
+* ``/api/display`` — contract v1 for the Arduino (device key or admin JWT)
+* ``/api/auth/token``, ``/api/me`` — admin login
+* ``/api/settings``, ``/api/places/...`` — what the display shows (admin JWT)
+* ``/api/devices`` — device keys (admin JWT)
+
+Run: ``uv run fastapi dev app/main.py --port 8080``; interactive docs at ``/docs``.
+"""
+import asyncio
+import time
+from fastapi import FastAPI, Path, Query, Response, HTTPException, Depends, status
+from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.responses import FileResponse
+from app.schemas import DisplayPayload, Place, PlaceIn, SettingsUpdate, DeviceIn, DeviceOut, DeviceCreated
+from typing import Annotated
+from sqlmodel import Session, select
+from contextlib import asynccontextmanager
+from app.db import create_db_and_tables, SessionDep
+from app.models import DisplaySettings, Place as PlaceRow, Device
+from app.weather import geocode, get_weather
+from app.models import User
+from app.security import DUMMY_HASH, get_current_user, verify_password, create_access_token, CurrentUser, generate_device_key, hash_device_key, CurrentDevice
+from pathlib import Path as FilePath      # renamed: fastapi's Path (path-parameter rules) is imported above
+
+# Folder of the admin page, found next to this file (not relative to the working directory).
+STATIC_DIR = FilePath(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Run code at server start (before ``yield``) and at shutdown (after it).
+
+    Args:
+        app: The FastAPI app being started.
+
+    Yields:
+        Nothing; the server handles requests while this is suspended at ``yield``.
+
+    Note:
+        Startup creates the data folder, missing tables and the settings row. Nothing
+        is cleaned up at shutdown yet.
+    """
+    create_db_and_tables()
+    yield
+    # nothing to clean up yet (shutdown)
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/", include_in_schema=False)   # include_in_schema=False → it doesn't clutter /docs
+def admin_page():
+    """Serve the admin web page (app/static/index.html).
+
+    Returns:
+        The HTML file. The page itself then calls the /api routes with fetch().
+    """
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/health")
+def read_health():
+    """Report that the server is running. No login needed.
+
+    Returns:
+        ``{"ok": true}``.
+    """
+    return {"ok": True}
+
+
+def get_settings(session: Session) -> DisplaySettings:
+    """Return the single DisplaySettings row (id=1).
+
+    Args:
+        session: Database session to read with.
+
+    Returns:
+        The settings row. It exists because ``create_db_and_tables`` creates it at
+        startup (the type hint doesn't show it, but ``session.get`` would return None
+        if the row were missing).
+    """
+    return session.get(DisplaySettings, 1)
+
+
+@app.get("/api/settings")
+def read_settings(session: SessionDep,
+                  current_user: CurrentUser):
+    """Get the display settings and the configured places. Requires an admin JWT.
+
+    Returns:
+        ``id``, ``layout``, ``rotate``, ``poll``, and ``places``: the Place rows sorted
+        by ``position`` (each with ``id``, ``position``, ``label``, ``query``, ``lat``,
+        ``lon``, ``country``). Spec §5; one call gives the admin page everything.
+
+    Raises:
+        HTTPException: 401 without a valid admin token.
+    """
+    # Spec §5: the settings row + the configured places, so the admin page needs one call
+    rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
+    return {**get_settings(session=session).model_dump(), "places": rows}
+
+
+@app.patch("/api/settings")
+def update_settings(body: SettingsUpdate,
+                    session: SessionDep,
+                    current_user: CurrentUser):
+    """Change some display settings (partial update). Requires an admin JWT.
+
+    Args:
+        body: Any of ``layout`` (1|2), ``rotate`` (2..60 s), ``poll`` (5..300 s).
+            Fields left out or null keep their current value.
+
+    Returns:
+        The full settings row after the change (``id``, ``layout``, ``rotate``, ``poll``).
+
+    Raises:
+        HTTPException: 401 without a valid admin token; 422 if a value is out of range
+            or the wrong type (e.g. ``"2"`` instead of ``2``).
+    """
+    row = get_settings(session=session)
+    # Model dump to transform the Pydantic model into a dictionary, excluding unset fields and None values
+    data = body.model_dump(exclude_unset=True, exclude_none=True)
+    row.sqlmodel_update(data)
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+# This position parameter is an int, and FastAPI will validate that it's between 0 and 1 (inclusive) before calling this function.
+@app.put("/api/places/{position}")
+def put_place(
+    position: Annotated[int, Path(ge=0, le=1)],
+    body: PlaceIn,
+    session: SessionDep,
+    current_user: CurrentUser
+):
+    """Set the city in one slot, replacing what was there. Requires an admin JWT.
+
+    Args:
+        position: Slot 0 or 1 (anything else: 422).
+        body: ``label`` (1..16 chars, stored uppercase), ``query``, ``lat``, ``lon``,
+            ``country`` — usually one result of GET /api/places/search.
+
+    Returns:
+        The saved Place row: ``id``, ``position``, ``label``, ``query``, ``lat``,
+        ``lon``, ``country``. Putting the same slot twice keeps the same ``id``
+        (upsert: update if it exists, insert if not).
+
+    Raises:
+        HTTPException: 401 without a valid admin token; 422 if position or body is invalid.
+    """
+    row = session.exec(select(PlaceRow).filter(PlaceRow.position == position)).first()
+    data = body.model_dump()
+    data["label"] = data["label"].upper()
+    if row is None:
+        row = PlaceRow(position=position, **data)
+    else:
+        row.sqlmodel_update(data)
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+@app.get("/api/places/search")
+async def search_places(q: Annotated[str, Query(min_length=1)],
+                        current_user: CurrentUser):
+    """Look up a city name with OpenWeatherMap geocoding. Requires an admin JWT.
+
+    Args:
+        q: City name as typed, e.g. "ho chi minh"; at least 1 character.
+
+    Returns:
+        Up to 5 candidates, each ``{"name", "country", "lat", "lon"}``. An empty list
+        if nothing matched.
+
+    Raises:
+        HTTPException: 401 without a valid admin token; 422 if ``q`` is empty;
+            502 if OpenWeatherMap fails or can't be reached.
+    """
+    return await geocode(q)
+
+
+@app.delete("/api/places/{position}", status_code=204)
+def delete_place(
+    position: Annotated[int, Path(ge=0, le=1)],
+    session: SessionDep,
+    current_user: CurrentUser
+):
+    """Remove the city in one slot. Requires an admin JWT.
+
+    Args:
+        position: Slot to clear, 0 or 1.
+
+    Returns:
+        Nothing (204 No Content).
+
+    Raises:
+        HTTPException: 401 without a valid admin token; 404 if the slot is empty;
+            409 if it is the last place (the display always needs at least one).
+    """
+    row = session.exec(select(PlaceRow).filter(PlaceRow.position == position)).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Place not found")
+    count = len(session.exec(select(PlaceRow)).all())
+    if count == 1:
+        raise HTTPException(status_code=409, detail="Cannot delete the last place")
+    session.delete(row)
+    session.commit()
+
+
+@app.get("/api/display", response_model=DisplayPayload)
+async def get_display(session: SessionDep, current_device: CurrentDevice):          # <- now async: it awaits the network
+    """Everything the Arduino draws: contract v1 (spec §2). Needs ``X-Device-Key`` or an admin JWT.
+
+    Returns:
+        Compact JSON: ``v`` (1), ``layout``, ``rotate``, ``poll``, ``utc`` (server time,
+        Unix seconds), and ``places`` (1–2, in slot order) with ``city``, ``tz``,
+        ``temp``, ``hi``, ``lo``, ``hum``, ``icon``, ``status``.
+
+    Raises:
+        HTTPException: 401 if the device key is missing, unknown or revoked (unless
+            migration mode is on); 503 if no places are configured, or if one place
+            has no weather at all (OpenWeatherMap down and nothing cached).
+
+    \f
+    Async because it awaits the network (OpenWeatherMap). Places are fetched at the
+    same time (``asyncio.gather``), each through the weather cache, so the total wait is
+    one ``OWM_TIMEOUT_SECONDS``, not one per place. The response is serialised by hand with
+    ``model_dump_json`` for compact JSON; changing its fields breaks the firmware.
+    """
+    settings = get_settings(session=session)
+    rows = session.exec(select(PlaceRow).order_by(PlaceRow.position)).all()
+    if not rows:
+        raise HTTPException(status_code=503, detail="no places configured")
+    # Fetch all places at the same time: the waits overlap instead of adding up, so even
+    # with OWM hanging the reply fits the Arduino's 3 s. gather keeps the order of `rows`.
+    weathers = await asyncio.gather(*(get_weather(row.lat, row.lon) for row in rows))
+    places = [Place(city=row.label, **weather) for row, weather in zip(rows, weathers)]
+    payload = DisplayPayload(
+        v=1,
+        layout=settings.layout,
+        rotate=settings.rotate,
+        poll=settings.poll,
+        utc=int(time.time()),
+        places=places
+    )
+    return Response(content=payload.model_dump_json(), media_type="application/json")
+
+
+@app.post("/api/auth/token")
+def login(
+    form: Annotated[OAuth2PasswordRequestForm, Depends()],   # reads username + password from the form
+    session: SessionDep,
+):
+    """Log in with username + password (OAuth2 password flow) and get a JWT.
+
+    Args:
+        form: Form body (``application/x-www-form-urlencoded``, not JSON) with
+            ``username`` and ``password``. The "Authorize" button in /docs sends this.
+
+    Returns:
+        ``{"access_token": "eyJ...", "token_type": "bearer"}``. Send it back as
+        ``Authorization: Bearer <access_token>``; it expires after JWT_EXPIRE_MINUTES.
+
+    Raises:
+        HTTPException: 401 "Incorrect username or password" for an unknown user or a
+            wrong password (same message for both); 422 if a form field is missing.
+
+    \f
+    For an unknown username the password is still checked against DUMMY_HASH, so both
+    failures take the same time and the response time doesn't reveal which usernames
+    exist (timing attack).
+    """
+    # One error for both failures, so the reply never reveals whether the username exists.
+    bad_login = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Incorrect username or password",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    user = session.exec(select(User).where(User.username == form.username)).first()
+    if user is None:
+        verify_password(form.password, DUMMY_HASH)  # dummy verify to make timing attacks harder
+        raise bad_login
+    if not verify_password(form.password, user.password_hash):
+        raise bad_login
+    return {"access_token": create_access_token(user.username), "token_type": "bearer"}
+
+
+@app.get("/api/me")
+def read_me(user: CurrentUser):
+    """Show who the token belongs to. Requires an admin JWT.
+
+    Returns:
+        ``{"username", "created_at"}`` only — never the whole User row, which would
+        include the password hash.
+
+    Raises:
+        HTTPException: 401 without a valid admin token.
+    """
+    return {"username": user.username, "created_at": user.created_at}
+
+
+@app.post("/api/devices", response_model=DeviceCreated, status_code=201)
+def create_device(body: DeviceIn, session: SessionDep, current_user: CurrentUser):
+    """Create a device and its key. Requires an admin JWT.
+
+    Args:
+        body: ``name`` for the device, 1..32 chars, e.g. "desk-clock".
+
+    Returns:
+        201 with ``id``, ``name``, ``created_at``, ``last_seen_at`` (null), ``revoked``
+        (false) and ``key``. Copy the key into the firmware now: it is shown only this
+        once, and the server stores only its SHA-256 hash.
+
+    Raises:
+        HTTPException: 401 without a valid admin token; 422 if the name is invalid.
+    """
+    # First get key and hash it
+    key = generate_device_key()
+    row = Device(name=body.name, key_hash=hash_device_key(key))
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return DeviceCreated(**row.model_dump(), key=key)
+
+
+@app.get("/api/devices", response_model=list[DeviceOut])
+def list_devices(session: SessionDep, current_user: CurrentUser):
+    """List all devices, revoked ones included. Requires an admin JWT.
+
+    Returns:
+        A list of ``{id, name, created_at, last_seen_at, revoked}``. Keys and key
+        hashes are never included (``response_model=DeviceOut`` drops ``key_hash``).
+
+    Raises:
+        HTTPException: 401 without a valid admin token.
+    """
+    return session.exec(select(Device)).all()
+
+
+@app.delete("/api/devices/{device_id}", status_code=204)
+def revoke_device(device_id: int, session: SessionDep, current_user: CurrentUser):
+    """Revoke a device: its key stops working. Requires an admin JWT.
+
+    Args:
+        device_id: The device's ``id`` from GET /api/devices.
+
+    Returns:
+        Nothing (204 No Content).
+
+    Raises:
+        HTTPException: 401 without a valid admin token; 404 if no device has this id.
+
+    \f
+    Soft delete: the row stays with ``revoked=True`` (so it still shows in the list);
+    it is not removed with ``session.delete``. Revoking twice is allowed (204 again).
+    """
+    row = session.get(Device, device_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Device not found"
+        )
+    row.revoked = True
+    session.add(row)
+    session.commit()
+
+===== weather-time-backend/app/config.py =====
+"""Server configuration from environment variables and ``.env`` (spec §8).
+
+Import the one shared instance everywhere: ``from app.config import settings``.
+Secrets (``OWM_API_KEY``, ``JWT_SECRET``) live only in ``.env``, which is git-ignored;
+``.env.example`` lists every variable with placeholder values.
+"""
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
+
+
+class Settings(BaseSettings):
+    """Server configuration, read from env vars and ``.env`` (spec §8).
+
+    pydantic-settings matches each lowercase field to its uppercase variable
+    (``DATABASE_URL`` -> ``database_url``) and converts the text to the field's type.
+    A real environment variable wins over the same key in ``.env``.
+
+    Attributes:
+        database_url: SQLAlchemy URL of the SQLite file. Default "sqlite:///./data/display.db"
+            (relative to the folder the server is started from).
+        weather_cache_seconds: How long fetched weather counts as fresh, in seconds.
+            Default 600.
+        device_auth_required: True: GET /api/display needs a valid ``X-Device-Key``
+            (or an admin JWT). False: migration mode, unknown callers are let in too.
+        jwt_expire_minutes: Lifetime of a login token, in minutes. Default 60.
+        owm_timeout_seconds: Hard total limit for one OWM weather call, in seconds.
+            Default 2.0, below the Arduino's 3 s request timeout.
+        owm_api_key: OpenWeatherMap API key. Secret. Required, not empty.
+        jwt_secret: Key that signs login tokens (HS256). Secret; anyone who knows it can
+            forge an admin token. Required, at least 32 characters.
+
+    Raises:
+        pydantic.ValidationError: When ``OWM_API_KEY`` or ``JWT_SECRET`` is missing,
+            empty, or too short. The server then refuses to start ("fail fast") instead
+            of starting healthy and failing on every request.
+
+    Note:
+        ``extra="ignore"`` means unknown keys in ``.env`` don't crash the server.
+        Tests don't need a ``.env``: ``tests/conftest.py`` sets fake secrets first.
+    """
+
+    # hide_input_in_errors: a ValidationError must not print the (secret) value into the log.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
+
+    database_url: str = "sqlite:///./data/display.db"
+    weather_cache_seconds: int = 600
+    device_auth_required: bool = True
+    jwt_expire_minutes: int = 60
+    # Timeout budget: total wait for OWM per call. Must stay well under the Arduino's
+    # HTTP_TIMEOUT_MS (3000 ms, firmware_arduino/include/config.h), or stale data arrives too late.
+    owm_timeout_seconds: float = 2.0
+    # No default = required: if missing, Settings() raises at startup (fail fast).
+    # min_length also rejects an empty value like "JWT_SECRET=" in .env.
+    owm_api_key: str = Field(min_length=1)
+    jwt_secret: str = Field(min_length=32)  # 32+ chars; also rejects the .env.example placeholder
+
+
+# This is a singleton pattern: there is only one Settings instance in the whole app.
+settings = Settings()
+
+===== weather-time-backend/app/db.py =====
+"""Database engine, startup table creation, and the per-request session dependency.
+
+Routes get a database session by declaring a parameter of type ``SessionDep``.
+Tests replace ``get_session`` with an in-memory database via
+``app.dependency_overrides`` (see tests/conftest.py).
+"""
+from sqlmodel import SQLModel, create_engine
+from app.config import settings
+from app.models import DisplaySettings
+from typing import Annotated
+from fastapi import Depends
+from sqlmodel import Session
+import app.models  # noqa: F401  (we need to import it so SQLModel knows about the tables)
+import pathlib
+
+
+# One engine for the whole app. SQLite normally refuses to be used from more than one
+# thread; FastAPI may run requests in several threads, so that check is switched off.
+engine = create_engine(url=settings.database_url, connect_args={"check_same_thread": False})
+
+
+def create_db_and_tables() -> None:
+    """Create the data folder, any missing tables, and the settings row.
+
+    Called at server startup (``lifespan`` in main.py) and by the create-admin CLI.
+    Safe to call again: existing tables and rows are left alone.
+
+    Note:
+        ``create_all`` only creates tables that don't exist yet. It never adds a new
+        column to an existing table; that needs an ALTER TABLE or a migration tool.
+
+        The folder created is ``data/`` relative to the current working directory, not
+        the folder in ``DATABASE_URL``. They match only when the server is started
+        from ``weather-time-backend/`` with the default URL.
+    """
+    # This pathlib will create the "data" folder if it doesn't exist, and then create the database tables.
+    pathlib.Path("data").mkdir(exist_ok=True)
+    SQLModel.metadata.create_all(engine)
+    # This code ensures that there is always a row in the DisplaySettings table with id=1. If it doesn't exist, it creates one with default values.
+    session = Session(engine)
+    if session.get(DisplaySettings, 1) is None:
+        session.add(DisplaySettings(id=1))
+        session.commit()
+    session.close()
+
+
+def get_session():
+    """FastAPI dependency: open one database session per request.
+
+    Yields:
+        A ``Session`` on the shared engine. It is closed automatically after the
+        route returns, even if the route raised.
+    """
+    # This code helps FastAPI inject a database session into a route function.
+    # It creates a session, yields it to the route, and then closes it after the route is done.
+    with Session(engine) as session:
+        yield session
+
+
+# short form for the type of a route parameter that is a database session type
+SessionDep = Annotated[Session, Depends(get_session)]
+
+===== weather-time-frontend/package.json =====
+{
+  "name": "weather-time-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.97.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}
+
+===== weather-time-frontend/vite.config.ts =====
+/// <reference types="vitest/config" />
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+// Where the FastAPI backend runs in dev. Override: API_TARGET=http://192.168.1.50:8000 npm run dev
+const apiTarget = process.env.API_TARGET ?? 'http://localhost:8000'
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    // Dev only: the browser talks to Vite (:5173), Vite forwards these to FastAPI.
+    // Same origin for the browser → no CORS needed on the backend.
+    proxy: {
+      '/api': apiTarget,
+      '/health': apiTarget,
+    },
+  },
+  test: {
+    environment: 'node',          // our tests only touch plain classes, no DOM
+    include: ['src/**/*.test.ts'],
+  },
+})
+
+===== weather-time-frontend/src/api/ApiClient.ts =====
+import { ApiError } from './ApiError'
+import type { TokenStore } from '../auth/TokenStore'
+
+export const SESSION_EXPIRED = 'Session expired, please log in again'
+export const SERVER_UNREACHABLE = 'Server not reachable'
+
+/** What a proxy (Vite dev, a reverse proxy) answers when the backend behind it is down. */
+const PROXY_DOWN = new Set([502, 503, 504])
+
+/**
+ * The one door for every call to our backend (same idea as api() in the old admin page).
+ *
+ * - adds `Authorization: Bearer <token>`
+ * - turns FastAPI errors into ApiError with a readable message
+ * - on 401 logs out (the token is missing or expired)
+ *
+ * fetch is passed in (dependency injection) so tests can fake the server.
+ */
+export class ApiClient {
+  private tokens: TokenStore
+  private fetchFn: typeof fetch
+
+  constructor(tokens: TokenStore, fetchFn: typeof fetch = (...args) => fetch(...args)) {
+    this.tokens = tokens
+    this.fetchFn = fetchFn
+  }
+
+  get<T>(path: string): Promise<T> {
+    return this.request<T>(path, {}, true)
+  }
+
+  send<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+    return this.request<T>(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }, true)
+  }
+
+  async delete(path: string): Promise<void> {
+    await this.request<void>(path, { method: 'DELETE' }, true)
+  }
+
+  /** Form body, no token. For login: a 401 there means "wrong password", not "session expired". */
+  postForm<T>(path: string, form: URLSearchParams): Promise<T> {
+    return this.request<T>(path, { method: 'POST', body: form }, false)
+  }
+
+  private async request<T>(path: string, init: RequestInit, auth: boolean): Promise<T> {
+    const sentToken = this.tokens.token            // remember WHICH token this request used
+    const headers = new Headers(init.headers)
+    if (auth && sentToken) headers.set('Authorization', `Bearer ${sentToken}`)
+
+    let response: Response
+    try {
+      response = await this.fetchFn(path, { ...init, headers })
+    } catch {
+      throw new ApiError(0, SERVER_UNREACHABLE)    // fetch itself failed: server off / no network
+    }
+
+    if (!response.ok) {
+      const detail = await ApiClient.detail(response)
+      if (auth && response.status === 401) {
+        // Only log out if the token that failed is still the current one. A slow answer to a
+        // request sent with an OLD token must not log out a session started after it.
+        if (this.tokens.token === sentToken) this.tokens.clear(SESSION_EXPIRED)
+        throw new ApiError(401, SESSION_EXPIRED)
+      }
+      if (detail === null && PROXY_DOWN.has(response.status)) throw new ApiError(response.status, SERVER_UNREACHABLE)
+      throw new ApiError(response.status, detail ?? `Error ${response.status}`)
+    }
+    if (response.status === 204) return undefined as T   // DELETE: no body
+    return (await response.json()) as T
+  }
+
+  /**
+   * FastAPI puts the reason in "detail": a string (HTTPException) or a list (422 validation).
+   * null when there is no usable detail (empty body, HTML from a proxy, ...).
+   */
+  private static async detail(response: Response): Promise<string | null> {
+    try {
+      const body = await response.json()
+      if (typeof body.detail === 'string') return body.detail
+      if (Array.isArray(body.detail)) return body.detail.map((d: { msg: string }) => d.msg).join('; ')
+    } catch {
+      // body wasn't JSON — fall through
+    }
+    return null
+  }
+}
