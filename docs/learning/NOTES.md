@@ -1412,7 +1412,40 @@ docker exec -it -u root weather-time-backend-backend-1 bash
 Shortcuts (`~/.bashrc`): `alias wtsh='docker compose exec backend bash'`,
 `alias wtroot='docker compose exec -u root backend bash'`.
 
-## 34. Words to search later
+## 34. Nginx reverse proxy (Lesson 7 step 3)
+- CasaOS runs **Nginx** in front of my container. It listens on port 80 (HTTP) and forwards requests to my container on port 8000.
+- **Reverse proxy** = Nginx is the public face of my server. It can:
+  - **TLS terminate**: handle HTTPS, so my container only sees HTTP (no certs inside).
+  - **Rate limit**: block too many requests (DoS protection).
+- **Keep-alive**: Nginx keeps the TCP connection open for a while, so multiple requests can reuse it. My container sees only one connection, not one per request.
+- **TCP TIME_WAIT**: after a connection closes, the OS keeps it in TIME_WAIT for a while (to catch late packets). If Nginx opens a new connection for every request, the container can run out of sockets (can't open new connections) → 502 Bad Gateway.
+- **Dead code**: Nginx config has a `location /api/` block that was never used (I moved `/api/display` to `/display`). It can be removed. 
+
+This is design for **defense in depth**: only /api, /health are exposed to the internet. /docs are hold inside the container, not exposed. Keep the attack surface small.
+Every random endpoint are leading into login and JWT verification. If an attacker finds a bug in the frontend, they can't reach the backend without a valid token.
+```txt
+                        CasaOS server (Docker)
+                ┌───────────────────────────────────────────┐
+                │                                           │
+                │   frontend container                      │
+ ┌─────────┐    │   ┌──────────────────┐                    │
+ │ Browser │────┼──►│      Nginx       │                    │
+ └─────────┘    │   │                  │                    │
+          :8000 │   │  /          ──► React files           │
+                │   │                  │                    │
+                │   │  /api/...   ─┐   │   backend container│
+                │   │  /health    ─┤   │   ┌──────────────┐ │
+                │   └──────────────┼───┘   │   FastAPI    │ │
+                │                  └──────►│    :8000     │ │
+                │                          │      │       │ │
+ ┌─────────┐    │                          │      ▼       │ │
+ │   ESP   │────┼─────────────────────────►│    SQLite    │ │
+ └─────────┘    │                    :8000 └──────────────┘ │
+                └───────────────────────────────────────────┘
+```
+
+
+## 35. Words to search later
 
 - **ASGI**, **routing**, **request validation**
 - **Pydantic**, **schema**, **lax mode** vs strict mode
