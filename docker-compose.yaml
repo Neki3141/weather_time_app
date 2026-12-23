@@ -20,10 +20,11 @@ services:
       - backend
     restart: unless-stopped
   
-  x-casaos:
+x-casaos:
     main: backend
     port_map: "8000"
     scheme: http
-    index: /docs
+    index: /
     title:
       en_us: Weather Time
+      
